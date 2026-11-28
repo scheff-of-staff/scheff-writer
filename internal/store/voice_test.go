@@ -234,3 +234,91 @@ func TestVoiceStagingIsOutsideReference(t *testing.T) {
 		t.Fatalf("gathering touched the reference folder: %v", err)
 	}
 }
+
+func TestKeepFlagPersistsAndRemoveCleansUp(t *testing.T) {
+	s, _ := newStore(t)
+	id, _ := s.AddCandidate(NewCandidate{Origin: "paste", Title: "p", Text: "Mail a@example.org"})
+	kept, err := s.KeptFlags(id)
+	if err != nil || len(kept) != 0 {
+		t.Fatalf("kept = %v, err = %v", kept, err)
+	}
+	for _, k := range []string{"email\x00a@example.org", "phone\x00020 7946 0958", "email\x00a@example.org"} {
+		if err := s.KeepFlag(id, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, _ = s.KeptFlags(id)
+	if len(kept) != 2 || !kept["email\x00a@example.org"] || !kept["phone\x00020 7946 0958"] {
+		t.Fatalf("kept = %v", kept)
+	}
+	// The side file isn't listed as a candidate.
+	if list, _ := s.Candidates(); len(list) != 1 {
+		t.Fatalf("candidates = %d", len(list))
+	}
+	if err := s.RemoveCandidate(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Root, ".writer", "voice", id+".kept.json")); !os.IsNotExist(err) {
+		t.Fatalf("side file left behind: %v", err)
+	}
+}
+
+func TestKeepFlagValidation(t *testing.T) {
+	s, _ := newStore(t)
+	id, _ := s.AddCandidate(NewCandidate{Origin: "paste", Title: "p", Text: "x"})
+	if err := s.KeepFlag(id, ""); err == nil {
+		t.Error("empty key accepted")
+	}
+	if err := s.KeepFlag(id, strings.Repeat("k", maxFlagKey+1)); err == nil {
+		t.Error("overlong key accepted")
+	}
+	if err := s.KeepFlag("2026-11-15-120000-00000000", "email\x00a@b.co"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing candidate: err = %v", err)
+	}
+	if err := s.KeepFlag("../x", "email\x00a@b.co"); err == nil {
+		t.Error("bad id accepted")
+	}
+}
+
+func TestRedactCandidate(t *testing.T) {
+	s, _ := newStore(t)
+	text := "Mail a@example.org today.\n\nOr a@example.org tomorrow."
+	id, _ := s.AddCandidate(NewCandidate{Origin: "url", Title: "T", Ref: "https://example.org/p", Text: text})
+	before := read(t, s, filepath.Join(".writer", "voice", id+".md"))
+	if err := s.RedactCandidate(id, "a@example.org", "[email]"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Candidate(id)
+	if c.Text != "Mail [email] today.\n\nOr [email] tomorrow." {
+		t.Fatalf("text = %q", c.Text)
+	}
+	if c.Origin != "url" || c.Ref != "https://example.org/p" || c.Title != "T" {
+		t.Fatalf("front matter changed: %+v", c)
+	}
+	after := read(t, s, filepath.Join(".writer", "voice", id+".md"))
+	fmBefore, _, _ := splitFrontMatter(before)
+	fmAfter, _, _ := splitFrontMatter(after)
+	if fmBefore != fmAfter {
+		t.Fatalf("front matter not kept byte-for-byte:\n%s\n---\n%s", fmBefore, fmAfter)
+	}
+	if err := s.RedactCandidate(id, "a@example.org", "[email]"); err == nil {
+		t.Fatal("redacting text that's gone was accepted")
+	}
+}
+
+func TestRedactCandidateValidation(t *testing.T) {
+	s, _ := newStore(t)
+	id, _ := s.AddCandidate(NewCandidate{Origin: "paste", Title: "p", Text: "secret"})
+	for name, args := range map[string][2]string{
+		"empty match":       {"", "[x]"},
+		"empty placeholder": {"secret", ""},
+		"long match":        {strings.Repeat("s", maxFlagKey+1), "[x]"},
+	} {
+		if err := s.RedactCandidate(id, args[0], args[1]); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := s.RedactCandidate("../x", "secret", "[x]"); err == nil {
+		t.Error("bad id accepted")
+	}
+}

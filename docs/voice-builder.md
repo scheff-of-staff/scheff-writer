@@ -83,12 +83,18 @@ edit:
   names), and the operator's own patterns from an optional file
   (`WRITER_VOICE_PATTERNS`, one regular expression per line, same
   format as `.pii-patterns`).
-- **Model check (optional):** a model pass lists likely names of people
-  and organisations. Its output is only a list of strings that are
-  matched back against the text; it can add flags but never edits text.
+- **Model check (optional, not in V1b):** a model pass lists likely
+  names of people and organisations. Its output is only a list of
+  strings that are matched back against the text; it can add flags but
+  never edits text. Deferred: the operator's patterns cover known names
+  for now.
 
 Each flag shows in context with two actions: **keep** (it's public, or
-it's mine) or **redact** (replace with a neutral placeholder). A
+it's mine) or **redact** (replace every occurrence with a neutral
+placeholder). Decisions apply per distinct value in a piece; "keep" is
+stored beside the piece (`<id>.kept.json`), "redact" rewrites its text.
+The server only acts on a value its own scan finds, so the endpoint
+can't rewrite arbitrary text. A
 candidate with an uncleared flag can't be used in a draft or saved.
 
 ### 3. Draft

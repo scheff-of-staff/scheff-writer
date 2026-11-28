@@ -15,6 +15,7 @@ import (
 
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/voiceflag"
 )
 
 func (e *env) candidates() []store.Candidate {
@@ -65,6 +66,7 @@ func TestVoiceRoutesRefuseAPIToken(t *testing.T) {
 		{"POST", "/api/voice/add"},
 		{"POST", "/api/voice/upload"},
 		{"POST", "/api/voice/remove"},
+		{"POST", "/api/voice/flag"},
 	} {
 		req := httptest.NewRequest(rt.method, rt.path, strings.NewReader("kind=paste&text=x"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -342,5 +344,116 @@ func TestVoiceRemove(t *testing.T) {
 	}
 	if n := len(e.candidates()); n != 0 {
 		t.Fatalf("%d candidates left", n)
+	}
+}
+
+// --- V1b: flags -----------------------------------------------------
+
+func newVoiceEnv(t *testing.T, patterns ...string) *env {
+	t.Helper()
+	root := t.TempDir()
+	st := store.New(root)
+	sc, err := voiceflag.NewScanner(patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Config{Store: st, LLM: llm.New("", "", ""), Token: testToken, VoiceScanner: sc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{t: t, root: root, st: st, h: h}
+}
+
+const flaggedText = "Reach me at jo@example.org or +1 (416) 555-0199.\n\nThe runbook is at http://wiki.corp/db. Acme Corp approved it."
+
+func (e *env) flag(id, kind, match, action string) *httptest.ResponseRecorder {
+	return e.form("/api/voice/flag", url.Values{"id": {id}, "kind": {kind}, "match": {match}, "action": {action}})
+}
+
+func TestVoicePageShowsFlagsInContext(t *testing.T) {
+	e := newVoiceEnv(t, `acme corp`)
+	_, _ = e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "Flagged", Text: flaggedText})
+	_, _ = e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "Clean", Text: "Nothing private here."})
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	for _, want := range []string{
+		"4 to check", "Clear",
+		"jo@example.org", "(416) 555-0199", "http://wiki.corp/db", "Acme Corp",
+		"Reach me at ", // context before the first hit
+		`name="action" value="keep"`, `name="action" value="redact"`,
+		"1 of 2 pieces clear",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+}
+
+func TestVoiceFlagKeep(t *testing.T) {
+	e := newVoiceEnv(t)
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "p", Text: "Mail jo@example.org. Again: jo@example.org."})
+	if rec := e.flag(id, "email", "jo@example.org", "keep"); isErr(rec) {
+		t.Fatalf("error: %s", rec.Body)
+	}
+	kept, _ := e.st.KeptFlags(id)
+	if !kept[voiceflag.Flag{Kind: voiceflag.Email, Match: "jo@example.org"}.Key()] {
+		t.Fatalf("kept = %v", kept)
+	}
+	c, _ := e.st.Candidate(id)
+	if c.Text != "Mail jo@example.org. Again: jo@example.org." {
+		t.Fatalf("keep changed the text: %q", c.Text)
+	}
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	if !strings.Contains(body, "1 of 1 pieces clear") || !strings.Contains(body, "1 kept") {
+		t.Fatalf("page after keep doesn't show the piece as clear")
+	}
+}
+
+func TestVoiceFlagRedact(t *testing.T) {
+	e := newVoiceEnv(t, `acme corp`)
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "p", Text: flaggedText})
+	for _, f := range []struct{ kind, match string }{
+		{"email", "jo@example.org"}, {"phone", "+1 (416) 555-0199"}, {"internal-link", "http://wiki.corp/db"}, {"pattern", "Acme Corp"},
+	} {
+		if rec := e.flag(id, f.kind, f.match, "redact"); isErr(rec) {
+			t.Fatalf("%s: %s", f.kind, rec.Body)
+		}
+	}
+	c, _ := e.st.Candidate(id)
+	want := "Reach me at [email] or [phone].\n\nThe runbook is at [internal link]. [redacted] approved it."
+	if c.Text != want {
+		t.Fatalf("text = %q", c.Text)
+	}
+}
+
+func TestVoiceFlagRefusesWhatTheScanDidntFind(t *testing.T) {
+	e := newVoiceEnv(t)
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "p", Text: "Mail jo@example.org about the plan."})
+	cases := map[string][4]string{
+		"not a flag":     {id, "email", "the plan", "redact"},
+		"wrong kind":     {id, "phone", "jo@example.org", "keep"},
+		"unknown kind":   {id, "name", "jo@example.org", "keep"},
+		"unknown action": {id, "email", "jo@example.org", "delete"},
+		"bad id":         {"../../06_Reference/profile", "email", "jo@example.org", "keep"},
+		"missing piece":  {"2026-11-15-120000-00000000", "email", "jo@example.org", "keep"},
+	}
+	for name, c := range cases {
+		if rec := e.flag(c[0], c[1], c[2], c[3]); !isErr(rec) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	c, _ := e.st.Candidate(id)
+	if c.Text != "Mail jo@example.org about the plan." {
+		t.Fatalf("text changed: %q", c.Text)
+	}
+	if kept, _ := e.st.KeptFlags(id); len(kept) != 0 {
+		t.Fatalf("kept = %v", kept)
+	}
+}
+
+func TestVoiceScannerDefaultsWhenUnset(t *testing.T) {
+	e := newEnv(t) // no VoiceScanner configured: built-in checks still run
+	_, _ = e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "p", Text: "jo@example.org"})
+	if body := e.do("GET", "/voice", nil, "").Body.String(); !strings.Contains(body, "1 to check") {
+		t.Fatal("built-in checks didn't run without a configured scanner")
 	}
 }

@@ -112,6 +112,29 @@
             color: var(--color-text-muted); text-decoration: underline;
         }
         form.remove button:hover { color: #b42318; }
+        .status { font-size: 0.75rem; font-weight: 600; padding: 1px var(--space-2); border-radius: var(--radius-full); white-space: nowrap; }
+        .status.clear { background: #e3f4ea; color: #1e6b3c; }
+        .status.check { background: #fdecdf; color: #8a3a12; }
+        .kept-note { font-size: 0.8rem; color: var(--color-text-muted); }
+        ul.flags { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+        ul.flags li {
+            display: grid; grid-template-columns: 7.5rem 1fr auto; gap: var(--space-3); align-items: center;
+            background: var(--color-bg-sec); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3);
+        }
+        .flag-kind { font-size: 0.75rem; font-weight: 600; color: var(--color-primary); }
+        .flag-kind .times { font-weight: 400; color: var(--color-text-muted); }
+        .snippet { font-size: 0.85rem; color: var(--color-text-muted); overflow-wrap: anywhere; min-width: 0; }
+        .snippet mark { background: #fde2c8; color: var(--color-text-main); border-radius: 3px; padding: 0 2px; font-weight: 600; }
+        .decide { display: flex; gap: var(--space-2); align-items: center; }
+        .decide form { display: inline; }
+        .decide button {
+            font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+            padding: var(--space-1) var(--space-3); border-radius: var(--radius-md);
+            border: 1px solid var(--color-border); background: var(--color-bg-base); color: var(--color-text-main);
+        }
+        .decide button.redact { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-text-light); }
+        .decide button:hover { filter: brightness(0.95); }
+        .summary { font-size: 0.85rem; color: var(--color-text-muted); margin: 0 0 var(--space-3); }
         .empty { color: var(--color-text-muted); text-align: center; padding: var(--space-8) 0; }
         .privacy {
             font-size: 0.85rem; color: var(--color-text-main); margin: var(--space-6) 0 0;
@@ -123,6 +146,7 @@
             header.site { padding: var(--space-3) var(--space-4); }
             main { padding: var(--space-6) var(--space-4) var(--space-12); }
             .piece-head { flex-wrap: wrap; }
+            ul.flags li { grid-template-columns: 1fr; }
         }
     </style>
 </head>
@@ -139,11 +163,11 @@
     <main>
         <section class="lede">
             <h2>Your voice</h2>
-            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Later steps check them for anything private, draft a description of your voice and pick the best passages. Nothing changes your profile or samples until you review and save.</p>
+            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Later steps draft a description of your voice and pick the best passages. Nothing changes your profile or samples until you review and save.</p>
         </section>
         <ol class="steps" aria-label="Voice builder steps">
             <li class="now" aria-current="step">1 · Gather</li>
-            <li>2 · Check</li>
+            <li class="now">2 · Check</li>
             <li>3 · Draft</li>
             <li>4 · Review &amp; save</li>
         </ol>
@@ -207,12 +231,14 @@
 
         <h2 class="section">Gathered <span class="n">{{.Count}} of {{.Max}}{{if .TotalSize}} · {{.TotalSize}}{{end}}</span></h2>
         {{if .Candidates}}
+        <p class="summary">{{.ClearCount}} of {{.Count}} pieces clear. Only clear pieces go on to the draft.</p>
         <ul class="pieces">
             {{range .Candidates}}
             <li>
                 <div class="piece-head">
                     <span class="title">{{.Title}}</span>
                     <span class="tag">{{.Origin}}</span>
+                    {{if .Clear}}<span class="status clear">Clear</span>{{else}}<span class="status check">{{len .Pending}} to check</span>{{end}}
                     <span class="meta" title="{{.Gathered.Format "2006-01-02 15:04"}}">{{.Size}}</span>
                     <form class="remove" hx-post="/api/voice/remove" hx-target="find .result" hx-swap="innerHTML">
                         <input type="hidden" name="id" value="{{.ID}}">
@@ -220,6 +246,30 @@
                     </form>
                 </div>
                 {{if .Ref}}<div class="ref">{{.Ref}}</div>{{end}}
+                {{if .Kept}}<div class="kept-note">{{.Kept}} kept as written</div>{{end}}
+                {{if .Pending}}
+                {{$id := .ID}}
+                <ul class="flags">
+                    {{range .Pending}}
+                    <li>
+                        <span class="flag-kind">{{.Label}}{{if gt .Count 1}} <span class="times">×{{.Count}}</span>{{end}}</span>
+                        <span class="snippet">{{.Before}}<mark>{{.Match}}</mark>{{.After}}</span>
+                        {{if .Kind}}
+                        <span class="decide">
+                            <form hx-post="/api/voice/flag" hx-target="closest .decide" hx-swap="beforeend">
+                                <input type="hidden" name="id" value="{{$id}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="match" value="{{.Match}}"><input type="hidden" name="action" value="keep">
+                                <button type="submit" title="It's fine to share: keep it as written">Keep</button>
+                            </form>
+                            <form hx-post="/api/voice/flag" hx-target="closest .decide" hx-swap="beforeend">
+                                <input type="hidden" name="id" value="{{$id}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="match" value="{{.Match}}"><input type="hidden" name="action" value="redact">
+                                <button type="submit" class="redact" title="Replace every occurrence in this piece with a placeholder">Redact</button>
+                            </form>
+                        </span>
+                        {{end}}
+                    </li>
+                    {{end}}
+                </ul>
+                {{end}}
                 <details>
                     <summary>Show text</summary>
                     <pre>{{.Text}}</pre>

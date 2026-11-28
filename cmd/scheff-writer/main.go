@@ -17,6 +17,7 @@ import (
 	"github.com/scheff-of-staff/scheff-writer/internal/forager"
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/voiceflag"
 	"github.com/scheff-of-staff/scheff-writer/internal/web"
 )
 
@@ -87,6 +88,11 @@ func main() {
 		log.Print("warn: WRITER_FORAGER_URL not set; adding sources by URL is off (text and PDF upload still work)")
 	}
 
+	voiceScanner, err := loadVoiceScanner(os.Getenv("WRITER_VOICE_PATTERNS"))
+	if err != nil {
+		log.Fatalf("WRITER_VOICE_PATTERNS: %v", err)
+	}
+
 	h, err := web.New(web.Config{
 		Store:          st,
 		LLM:            model,
@@ -96,7 +102,8 @@ func main() {
 		HomeURL:        os.Getenv("WRITER_HOME_URL"),
 		ProjectURL:     os.Getenv("WRITER_PROJECT_URL"),
 
-		Fetcher: fetcher,
+		Fetcher:      fetcher,
+		VoiceScanner: voiceScanner,
 
 		APIToken:         apiToken,
 		APIModels:        apiModels,
@@ -126,4 +133,29 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// loadVoiceScanner reads the operator's patterns for the voice
+// builder's privacy check. An unset path runs the built-in checks
+// only; a bad file stops startup rather than silently checking less.
+func loadVoiceScanner(path string) (*voiceflag.Scanner, error) {
+	if path == "" {
+		return voiceflag.NewScanner(nil)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("can't open the patterns file")
+	}
+	defer f.Close()
+	pats, err := voiceflag.ParsePatterns(f)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := voiceflag.NewScanner(pats)
+	if err != nil {
+		return nil, err
+	}
+	// The count only: the patterns are themselves personal data.
+	log.Printf("voice builder: %d privacy patterns loaded", len(pats))
+	return sc, nil
 }

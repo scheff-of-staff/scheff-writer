@@ -22,6 +22,7 @@ import (
 
 	"github.com/scheff-of-staff/scheff-writer/internal/docx"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/voiceflag"
 )
 
 const (
@@ -32,8 +33,26 @@ const (
 
 type voiceCandidateView struct {
 	store.Candidate
-	Size string
+	Size    string
+	Pending []flagView // one per distinct value still to check
+	Kept    int
+	Clear   bool
 }
+
+type flagView struct {
+	Kind, Label, Match string
+	Before, After      string
+	Count              int // occurrences in the piece
+}
+
+var flagLabels = map[voiceflag.Kind]string{
+	voiceflag.Email:        "Email",
+	voiceflag.Phone:        "Phone",
+	voiceflag.InternalLink: "Internal link",
+	voiceflag.Pattern:      "Your pattern",
+}
+
+const flagContext = 60 // bytes of text shown either side of a hit
 
 func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 	cands, err := s.cfg.Store.Candidates()
@@ -44,11 +63,23 @@ func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 	}
 	gathered := map[string]bool{}
 	views := make([]voiceCandidateView, 0, len(cands))
-	total := 0
+	total, clear := 0, 0
 	for _, c := range cands {
 		gathered[c.Origin+"\x00"+c.Ref] = true
 		total += c.Bytes
-		views = append(views, voiceCandidateView{Candidate: c, Size: kb(c.Bytes)})
+		v := voiceCandidateView{Candidate: c, Size: kb(c.Bytes)}
+		pending, kept, err := s.candidateFlags(c)
+		if err != nil {
+			log.Printf("voice: flags %s: %v", c.ID, err)
+			v.Pending = []flagView{{Label: "Unreadable", Match: "Couldn't read the decisions for this piece."}}
+		} else {
+			v.Pending, v.Kept = pending, kept
+			v.Clear = len(pending) == 0
+		}
+		if v.Clear {
+			clear++
+		}
+		views = append(views, v)
 	}
 	projects, err := s.cfg.Store.List()
 	if err != nil {
@@ -74,6 +105,7 @@ func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 		"Auth":          s.cfg.Token != "",
 		"Candidates":    views,
 		"Count":         len(cands),
+		"ClearCount":    clear,
 		"Max":           store.MaxCandidates,
 		"TotalSize":     kb(total),
 		"Projects":      available,
@@ -287,4 +319,120 @@ func (s *server) handleVoiceRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("voice: removed %s", id)
 	fragmentOK(w, "Removed.", 1)
+}
+
+// candidateFlags scans a piece and splits the hits into the distinct
+// values still to check and the number of distinct values kept.
+func (s *server) candidateFlags(c store.Candidate) ([]flagView, int, error) {
+	kept, err := s.cfg.Store.KeptFlags(c.ID)
+	if err != nil {
+		return nil, 0, err
+	}
+	var pending []flagView
+	seen := map[string]int{} // key -> index in pending, or -1 if kept
+	keptN := 0
+	for _, f := range s.cfg.VoiceScanner.Scan(c.Text) {
+		k := f.Key()
+		if i, ok := seen[k]; ok {
+			if i >= 0 {
+				pending[i].Count++
+			}
+			continue
+		}
+		if kept[k] {
+			seen[k] = -1
+			keptN++
+			continue
+		}
+		seen[k] = len(pending)
+		before, after := contextAround(c.Text, f.Start, f.End)
+		pending = append(pending, flagView{
+			Kind: string(f.Kind), Label: flagLabels[f.Kind], Match: f.Match,
+			Before: before, After: after, Count: 1,
+		})
+	}
+	return pending, keptN, nil
+}
+
+// contextAround returns up to flagContext bytes either side of a hit,
+// cut on rune boundaries, on one line.
+func contextAround(text string, start, end int) (string, string) {
+	from := start - flagContext
+	if from < 0 {
+		from = 0
+	}
+	for from > 0 && !utf8.RuneStart(text[from]) {
+		from++
+	}
+	to := end + flagContext
+	if to > len(text) {
+		to = len(text)
+	}
+	for to < len(text) && !utf8.RuneStart(text[to]) {
+		to--
+	}
+	before, after := text[from:start], text[end:to]
+	if from > 0 {
+		before = "…" + before
+	}
+	if to < len(text) {
+		after += "…"
+	}
+	oneLine := strings.NewReplacer("\r", " ", "\n", " ")
+	return oneLine.Replace(before), oneLine.Replace(after)
+}
+
+// handleVoiceFlag keeps or redacts one flagged value. It only acts on
+// a value the scan finds in the piece right now, so it can't be used
+// to rewrite arbitrary text.
+func (s *server) handleVoiceFlag(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	if err := r.ParseForm(); err != nil {
+		fragmentErr(w, "Couldn't read the form.")
+		return
+	}
+	id, kind, match, action := r.PostFormValue("id"), r.PostFormValue("kind"), r.PostFormValue("match"), r.PostFormValue("action")
+	if !store.CandidateIDRe.MatchString(id) || !voiceflag.ValidKind(kind) || (action != "keep" && action != "redact") {
+		fragmentErr(w, "Unknown piece or flag.")
+		return
+	}
+	c, err := s.cfg.Store.Candidate(id)
+	if err != nil {
+		fragmentErr(w, "That piece is gone. Reload the page.")
+		return
+	}
+	want := voiceflag.Flag{Kind: voiceflag.Kind(kind), Match: match}.Key()
+	found := false
+	for _, f := range s.cfg.VoiceScanner.Scan(c.Text) {
+		if f.Key() == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		fragmentErr(w, "That flag is no longer in the piece. Reload the page.")
+		return
+	}
+	if action == "keep" {
+		err = s.cfg.Store.KeepFlag(id, want)
+	} else {
+		err = s.cfg.Store.RedactCandidate(id, match, voiceflag.Placeholder(voiceflag.Kind(kind)))
+	}
+	if err != nil {
+		var ce store.CandidateError
+		if errors.As(err, &ce) {
+			fragmentErr(w, ce.Error())
+			return
+		}
+		log.Printf("voice: flag %s %s: %v", id, action, err)
+		fragmentErr(w, "Saving the decision failed.")
+		return
+	}
+	// Metadata only: never the flagged value.
+	log.Printf("voice: flag %s kind=%s action=%s", id, kind, action)
+	if action == "keep" {
+		fragmentOK(w, "Kept.", 1)
+	} else {
+		fragmentOK(w, "Redacted.", 1)
+	}
 }

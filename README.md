@@ -83,12 +83,22 @@ longer sound like you rather than letting them pile up.
 
 **Voice builder (in progress).** The **Your voice** page (`/voice`)
 gathers your own writing in one place: pasted text, pieces from the
-writer, published URLs (through forager) and `.md`, `.txt` or `.docx`
-uploads, each kept exactly as written. Gathered pieces stay in the
-writer's own folder and nothing is sent to a model yet. Later steps
-will flag anything private, draft your voice and pick the best
-passages, with nothing saved to `profile.md` or `tone/` until you
-review it. Design: [docs/voice-builder.md](docs/voice-builder.md).
+writer, published URLs (through forager), `.md`, `.txt` or `.docx`
+uploads and your current `tone/` samples, each kept exactly as written.
+Gathered pieces stay in the writer's own folder and nothing is sent to
+a model yet.
+
+Each piece is then **checked for anything private**: email addresses,
+phone numbers, links to internal hosts (IP addresses, single-word hosts,
+`.local`, `.corp`, `.internal`, `.lan`, `.ts.net` and similar) and
+anything matching your own patterns (`WRITER_VOICE_PATTERNS`, a file in
+the `.pii-patterns` format: one case-insensitive regular expression per
+line). For each hit you choose **Keep** (fine to share) or **Redact**
+(every occurrence becomes a placeholder such as `[email]`). Only pieces
+with nothing left to check go on to later steps, which will draft your
+voice and pick the best passages, with nothing saved to `profile.md` or
+`tone/` until you review it. Design:
+[docs/voice-builder.md](docs/voice-builder.md).
 
 ## Security
 
@@ -224,7 +234,8 @@ name, kind, model, depth, sizes, tokens and timing, never the content.
 <root>/04_Projects/<slug>/attachments/   YYYY-MM-DD-HHMMSS-<hex>.<png|jpg|webp|gif>
 <root>/04_Projects/<slug>/chat.md        "## User <time>" / "## Assistant <time>" turns
 <root>/06_Reference/profile.md, tone/    voice references (read only; see Your voice)
-<root>/.writer/voice/                    YYYY-MM-DD-HHMMSS-<hex>.md pieces gathered for the voice builder
+<root>/.writer/voice/                    YYYY-MM-DD-HHMMSS-<hex>.md pieces gathered for the voice builder,
+                                         plus <id>.kept.json (values you chose to keep)
 ```
 
 Rules the store enforces:

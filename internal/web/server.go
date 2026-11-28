@@ -22,6 +22,7 @@ import (
 
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/voiceflag"
 )
 
 //go:embed templates/*.html
@@ -56,6 +57,11 @@ type Config struct {
 	// Fetcher fetches URL sources (forager). Nil leaves "add by URL"
 	// off; pasted text and PDF uploads still work.
 	Fetcher SourceFetcher
+
+	// VoiceScanner flags private-looking text in gathered voice pieces
+	// (built-in checks plus the operator's patterns). Nil runs the
+	// built-in checks only.
+	VoiceScanner *voiceflag.Scanner
 
 	// APIToken turns on the JSON API under /api/v1/ (see api.go). It
 	// must differ from Token and be at least 16 characters. Empty
@@ -167,6 +173,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /api/voice/add", s.handleVoiceAdd)
 	mux.HandleFunc("POST /api/voice/upload", s.handleVoiceUpload)
 	mux.HandleFunc("POST /api/voice/remove", s.handleVoiceRemove)
+	mux.HandleFunc("POST /api/voice/flag", s.handleVoiceFlag)
 	if cfg.APIToken != "" {
 		mux.HandleFunc("POST /api/v1/projects/{slug}/chat", s.handleAPIChat)
 	}
