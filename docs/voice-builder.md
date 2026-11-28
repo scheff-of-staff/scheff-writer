@@ -1,6 +1,6 @@
 # Voice builder (design)
 
-Status: **proposed**, not built. Discuss changes on the pull request
+Status: **accepted**, building (V1a first). Discuss changes on the pull request
 that adds this file.
 
 ## Why
@@ -50,7 +50,7 @@ Out, for now (each reuses the save path built here):
 - **Writer content limits**: topics the author doesn't write about and
   how to treat explicit content, enforced in code. The builder may later
   *suggest* defaults from the same samples.
-- PDF uploads (see Open questions).
+- PDF uploads (see Decisions).
 
 ## How it works
 
@@ -186,16 +186,13 @@ Each step is its own pull request:
    scheff-of-staff ("the LLM never writes here" becomes "drafted with
    your approval").
 
-## Open questions
+## Decisions (2026-11-28)
 
-- **PDF uploads.** forager returns PDF bytes, and the writer already
-  sends PDFs to the model for source extracts. A model transcription
-  isn't guaranteed verbatim, which matters for voice. Options: leave
-  PDFs out, accept them marked "transcribed", or add a text-extraction
-  step to forager (already on its backlog).
-- **Re-running.** When the author adds new writing later, should the
-  builder start from the current samples and propose changes, or start
-  fresh each time?
-- **Model choice.** The draft and select calls may deserve a stronger
-  model than Transform. A separate `WRITER_VOICE_MODEL` setting, or
-  reuse `WRITER_MODEL`?
+- **PDF uploads: out of v1.** A model transcription isn't guaranteed
+  verbatim, which matters for voice. Revisit when forager has a
+  text-extraction step.
+- **Re-running: incremental.** The builder starts from the current
+  `tone/` samples as candidates and proposes changes against them,
+  rather than starting fresh.
+- **Model: a separate setting.** `WRITER_VOICE_MODEL` picks the model
+  for the draft and select calls; empty means `WRITER_MODEL`.
