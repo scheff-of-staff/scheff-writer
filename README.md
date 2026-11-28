@@ -40,6 +40,47 @@ docker run --rm -p 127.0.0.1:8445:8445 \
 The container runs as a non-root user; give it a uid that can write
 the mounted folder (`--user 1000:1000` or similar).
 
+## Your voice
+
+Transform and chat write like *you* when you give them two things,
+both in the reference folder (`<root>/06_Reference/`, or
+`WRITER_REFERENCE_DIR`):
+
+| File | What it is | Limit sent to the model |
+|---|---|---|
+| `profile.md` | A short description of who you are, what you write about, how your sentences sound, what you'd never write, and who reads you | first 4 KB of the body (front matter is not sent) |
+| `tone/*.md` | Past pieces you wrote, one per file, raw Markdown | the 8 most recently modified files, 8 KB each, 32 KB in total |
+
+Both are optional and read-only: the writer never edits them. Without
+them, Transform still polishes, just without your voice. The project
+page shows what it found ("no profile.md", "3 tone samples").
+
+**Setting it up**
+
+1. Copy the template: Scheff of Staff ships one at
+   [`vault-template/ScheffVault/06_Reference/profile.md`](https://github.com/scheff-of-staff/scheff-of-staff/blob/main/vault-template/ScheffVault/06_Reference/profile.md),
+   with sections for background, topics, sentence-level voice, words
+   you'd never use, audience and trusted sources.
+2. Put **3 to 5** of your own pieces in `tone/`. Pick ones that sound
+   most like you; mix long and short. Strip names, internal links and
+   anything private first: the samples are sent whole to your model
+   provider on every Transform and chat turn.
+3. Open a project and check the status line, then try Transform on a
+   rough paragraph.
+
+**Drafting the profile from your samples.** You don't have to describe
+your own voice from scratch. Give your tone samples to any capable chat
+model (Scheff's own chat works) and ask it to fill in the template's
+voice sections: sentence length and rhythm, how you handle asides,
+words and constructions you lean on, ones you avoid, your register and
+humour. Then edit the result until it reads like you'd describe
+yourself, and save it as `profile.md`. Re-run this when your samples
+change.
+
+**Keeping it fresh.** The newest samples win, so dropping a recent
+piece into `tone/` shifts the voice towards it. Remove samples that no
+longer sound like you rather than letting them pile up.
+
 ## Security
 
 - **Sign-in is required** unless `WRITER_ALLOW_NO_AUTH=1` is set
@@ -173,7 +214,7 @@ name, kind, model, depth, sizes, tokens and timing, never the content.
 <root>/04_Projects/<slug>/sources/       YYYY-MM-DD-HHMMSS-<title>.md extracts
 <root>/04_Projects/<slug>/attachments/   YYYY-MM-DD-HHMMSS-<hex>.<png|jpg|webp|gif>
 <root>/04_Projects/<slug>/chat.md        "## User <time>" / "## Assistant <time>" turns
-<root>/06_Reference/profile.md, tone/    voice references (read only)
+<root>/06_Reference/profile.md, tone/    voice references (read only; see Your voice)
 ```
 
 Rules the store enforces:
