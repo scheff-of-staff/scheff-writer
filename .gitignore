@@ -1,0 +1,14 @@
+*.env
+.env
+!config.example.env
+*.out
+*.test
+.DS_Store
+.vscode/
+/bin/
+/scheff-writer
+example/
+.pii-patterns
+
+# Local make settings (e.g. HOST for `make ship`); never committed.
+local.mk
