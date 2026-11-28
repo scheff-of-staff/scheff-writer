@@ -163,6 +163,10 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("GET /api/attachment", s.handleAttachment)
 	mux.HandleFunc("GET /api/list-revisions", s.handleListRevisions)
 	mux.HandleFunc("GET /api/load-revision", s.handleLoadRevision)
+	mux.HandleFunc("GET /voice", s.handleVoicePage)
+	mux.HandleFunc("POST /api/voice/add", s.handleVoiceAdd)
+	mux.HandleFunc("POST /api/voice/upload", s.handleVoiceUpload)
+	mux.HandleFunc("POST /api/voice/remove", s.handleVoiceRemove)
 	if cfg.APIToken != "" {
 		mux.HandleFunc("POST /api/v1/projects/{slug}/chat", s.handleAPIChat)
 	}

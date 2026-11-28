@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Your voice · Scheff Writer</title>
+    <link rel="icon" href="/static/favicon.png">
+    <link rel="stylesheet" href="/static/tokens.css">
+    <style>
+        body {
+            font-family: var(--font-sans);
+            background: var(--color-page-bg);
+            color: var(--color-text-main);
+            margin: 0;
+            min-height: 100vh;
+            line-height: 1.55;
+        }
+        header.site {
+            background: var(--color-nav-bg);
+            color: var(--color-nav-text);
+            padding: var(--space-3) var(--space-6);
+            display: flex;
+            align-items: center;
+            gap: var(--space-4);
+        }
+        header.site img.logo { width: 32px; height: 32px; display: block; }
+        header.site h1 { font-size: 1rem; font-weight: var(--font-weight-heading); margin: 0; }
+        header.site h1 a { color: inherit; text-decoration: none; }
+        header.site nav { margin-left: auto; display: flex; gap: var(--space-4); align-items: center; font-size: 0.9rem; }
+        header.site nav a, header.site nav button {
+            color: var(--color-nav-text); text-decoration: none; opacity: 0.85;
+            background: none; border: 0; font: inherit; cursor: pointer; padding: 0;
+        }
+        header.site nav a:hover, header.site nav button:hover { opacity: 1; text-decoration: underline; }
+        main { max-width: 52rem; margin: 0 auto; padding: var(--space-8) var(--space-6) var(--space-16); }
+
+        .lede h2 { font-family: var(--font-display); font-size: 2rem; font-weight: 600; margin: 0 0 var(--space-2); }
+        .lede p { margin: 0 0 var(--space-4); color: var(--color-text-muted); max-width: 40rem; }
+
+        ol.steps { list-style: none; display: flex; gap: var(--space-2); padding: 0; margin: 0 0 var(--space-8); flex-wrap: wrap; }
+        ol.steps li {
+            font-size: 0.8rem; padding: var(--space-1) var(--space-3);
+            border-radius: var(--radius-full); border: 1px solid var(--color-border); color: var(--color-text-muted);
+        }
+        ol.steps li.now { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-text-light); font-weight: 600; }
+
+        .gather {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--space-4);
+        }
+        .card {
+            background: var(--color-card-bg);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-lg);
+            padding: var(--space-4);
+            box-shadow: var(--shadow-card);
+            display: flex; flex-direction: column; gap: var(--space-2);
+        }
+        .card.wide { grid-column: 1 / -1; }
+        .card h3 { font-size: 0.95rem; margin: 0; }
+        .card p.note { font-size: 0.8rem; color: var(--color-text-muted); margin: 0; }
+        .card input[type=text], .card input[type=url], .card select, .card textarea, .card input[type=file] {
+            font: inherit; font-size: 0.95rem; width: 100%; box-sizing: border-box;
+            padding: var(--space-2) var(--space-3);
+            border: 1px solid var(--color-border); border-radius: var(--radius-md);
+            background: var(--color-bg-base); color: var(--color-text-main);
+        }
+        .card textarea { min-height: 9rem; resize: vertical; font-family: var(--font-display); line-height: 1.5; }
+        .card :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+        .row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+        button.go {
+            font: inherit; font-weight: 600; font-size: 0.9rem;
+            padding: var(--space-2) var(--space-4);
+            border: 0; border-radius: var(--radius-md);
+            background: var(--color-accent); color: #fff; cursor: pointer; white-space: nowrap;
+        }
+        button.go:hover { background: var(--color-accent-hover); }
+        button.go:disabled { opacity: 0.6; cursor: progress; }
+        .busy { display: none; font-size: 0.8rem; color: var(--color-text-muted); }
+        form.htmx-request .busy { display: inline; }
+        .form-result { font-size: 0.85rem; }
+        .form-result.ok { color: var(--color-primary); }
+        .form-result.err { color: #b42318; }
+
+        h2.section {
+            font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+            color: var(--color-text-muted);
+            margin: var(--space-12) 0 var(--space-3);
+            display: flex; gap: var(--space-2); align-items: baseline;
+        }
+        h2.section .n { font-weight: 500; letter-spacing: 0; }
+        ul.pieces { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border); }
+        ul.pieces > li { border-bottom: 1px solid var(--color-border); padding: var(--space-3) var(--space-2); }
+        .piece-head { display: flex; align-items: baseline; gap: var(--space-3); }
+        .piece-head .title { font-family: var(--font-display); font-size: 1.2rem; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+        .tag {
+            font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+            padding: 1px var(--space-2); border-radius: var(--radius-full);
+            background: var(--color-bg-sec); color: var(--color-primary); white-space: nowrap;
+        }
+        .meta { font-size: 0.8rem; color: var(--color-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .ref { font-size: 0.8rem; color: var(--color-text-muted); overflow-wrap: anywhere; margin-top: var(--space-1); }
+        details { margin-top: var(--space-2); }
+        details summary { font-size: 0.85rem; cursor: pointer; color: var(--color-primary); }
+        details pre {
+            white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-display); font-size: 0.95rem;
+            background: var(--color-bg-sec); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
+            max-height: 24rem; overflow: auto; margin: var(--space-2) 0 0;
+        }
+        form.remove { display: inline; }
+        form.remove button {
+            font: inherit; font-size: 0.8rem; background: none; border: 0; padding: 0; cursor: pointer;
+            color: var(--color-text-muted); text-decoration: underline;
+        }
+        form.remove button:hover { color: #b42318; }
+        .empty { color: var(--color-text-muted); text-align: center; padding: var(--space-8) 0; }
+        .privacy {
+            font-size: 0.85rem; color: var(--color-text-main); margin: var(--space-6) 0 0;
+            background: var(--color-bg-sec); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
+        }
+        .privacy strong { color: var(--color-primary); }
+
+        @media (max-width: 560px) {
+            header.site { padding: var(--space-3) var(--space-4); }
+            main { padding: var(--space-6) var(--space-4) var(--space-12); }
+            .piece-head { flex-wrap: wrap; }
+        }
+    </style>
+</head>
+<body>
+    <header class="site">
+        <img class="logo" src="/static/logo.png" alt="">
+        <h1><a href="/">Scheff Writer</a></h1>
+        <nav>
+            <a href="/">Pieces</a>
+            {{if homeURL}}<a href="{{homeURL}}">Scheff ↗</a>{{end}}
+            {{if .Auth}}<form method="post" action="/logout"><button type="submit">Sign out</button></form>{{end}}
+        </nav>
+    </header>
+    <main>
+        <section class="lede">
+            <h2>Your voice</h2>
+            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Later steps check them for anything private, draft a description of your voice and pick the best passages. Nothing changes your profile or samples until you review and save.</p>
+        </section>
+        <ol class="steps" aria-label="Voice builder steps">
+            <li class="now" aria-current="step">1 · Gather</li>
+            <li>2 · Check</li>
+            <li>3 · Draft</li>
+            <li>4 · Review &amp; save</li>
+        </ol>
+
+        <div class="gather">
+            <form class="card wide" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <h3>Paste</h3>
+                <input type="hidden" name="kind" value="paste">
+                <input type="text" name="title" placeholder="Title (optional)" maxlength="200" aria-label="Title">
+                <textarea name="text" required placeholder="Paste a piece you wrote. It's kept exactly as written." aria-label="Text"></textarea>
+                <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
+            </form>
+
+            <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <h3>From the writer</h3>
+                <input type="hidden" name="kind" value="project">
+                {{if .Projects}}
+                <select name="slug" required aria-label="Piece">
+                    {{range .Projects}}<option value="{{.Slug}}">{{.Title}}</option>{{end}}
+                </select>
+                <p class="note">Uses the piece's current draft.</p>
+                <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
+                {{else}}
+                <p class="note">{{if .ProjectsTotal}}Every piece in the writer is already gathered.{{else}}No pieces in the writer yet.{{end}}</p>
+                {{end}}
+            </form>
+
+            <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <h3>From a URL</h3>
+                <input type="hidden" name="kind" value="url">
+                {{if .HasFetcher}}
+                <input type="url" name="url" required placeholder="https://… a post you published" aria-label="URL">
+                <p class="note">Fetched through forager. Web pages only, up to {{.MaxPieceKB}} KB of text.</p>
+                <div class="row"><button class="go" type="submit">Fetch</button><span class="busy">fetching…</span><span class="result" role="status"></span></div>
+                {{else}}
+                <p class="note">Needs scheff-forager (<code>WRITER_FORAGER_URL</code>). Paste the text instead.</p>
+                {{end}}
+            </form>
+
+            <form class="card" hx-post="/api/voice/upload" hx-encoding="multipart/form-data" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <h3>Upload a file</h3>
+                <input type="file" name="file" required accept=".md,.markdown,.txt,.docx,text/markdown,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="File">
+                <p class="note">Markdown, plain text or Word (.docx), up to {{.MaxUploadMB}} MB.</p>
+                <div class="row"><button class="go" type="submit">Upload</button><span class="busy">reading…</span><span class="result" role="status"></span></div>
+            </form>
+
+            {{if .ToneNames}}
+            <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <h3>From your current samples</h3>
+                <input type="hidden" name="kind" value="tone">
+                <select name="name" required aria-label="Sample">
+                    {{range .ToneNames}}<option value="{{.}}">{{.}}</option>{{end}}
+                </select>
+                <p class="note">Samples Transform uses today, so they're weighed with the new ones.</p>
+                <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
+            </form>
+            {{end}}
+        </div>
+
+        <p class="privacy"><strong>Private by default.</strong> Gathered pieces stay in the writer's own folder. Once you save them as samples, they're sent to your model provider with every Transform and chat, so leave out anything private.</p>
+
+        <h2 class="section">Gathered <span class="n">{{.Count}} of {{.Max}}{{if .TotalSize}} · {{.TotalSize}}{{end}}</span></h2>
+        {{if .Candidates}}
+        <ul class="pieces">
+            {{range .Candidates}}
+            <li>
+                <div class="piece-head">
+                    <span class="title">{{.Title}}</span>
+                    <span class="tag">{{.Origin}}</span>
+                    <span class="meta" title="{{.Gathered.Format "2006-01-02 15:04"}}">{{.Size}}</span>
+                    <form class="remove" hx-post="/api/voice/remove" hx-target="find .result" hx-swap="innerHTML">
+                        <input type="hidden" name="id" value="{{.ID}}">
+                        <button type="submit">Remove</button><span class="result" role="status"></span>
+                    </form>
+                </div>
+                {{if .Ref}}<div class="ref">{{.Ref}}</div>{{end}}
+                <details>
+                    <summary>Show text</summary>
+                    <pre>{{.Text}}</pre>
+                </details>
+            </li>
+            {{end}}
+        </ul>
+        {{else}}
+        <p class="empty">Nothing gathered yet. Three to five pieces that sound most like you is a good start; more gives the later steps more to choose from.</p>
+        {{end}}
+    </main>
+    <script src="/static/htmx.min.js"></script>
+</body>
+</html>

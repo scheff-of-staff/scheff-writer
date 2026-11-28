@@ -81,6 +81,15 @@ change.
 piece into `tone/` shifts the voice towards it. Remove samples that no
 longer sound like you rather than letting them pile up.
 
+**Voice builder (in progress).** The **Your voice** page (`/voice`)
+gathers your own writing in one place: pasted text, pieces from the
+writer, published URLs (through forager) and `.md`, `.txt` or `.docx`
+uploads, each kept exactly as written. Gathered pieces stay in the
+writer's own folder and nothing is sent to a model yet. Later steps
+will flag anything private, draft your voice and pick the best
+passages, with nothing saved to `profile.md` or `tone/` until you
+review it. Design: [docs/voice-builder.md](docs/voice-builder.md).
+
 ## Security
 
 - **Sign-in is required** unless `WRITER_ALLOW_NO_AUTH=1` is set
@@ -215,6 +224,7 @@ name, kind, model, depth, sizes, tokens and timing, never the content.
 <root>/04_Projects/<slug>/attachments/   YYYY-MM-DD-HHMMSS-<hex>.<png|jpg|webp|gif>
 <root>/04_Projects/<slug>/chat.md        "## User <time>" / "## Assistant <time>" turns
 <root>/06_Reference/profile.md, tone/    voice references (read only; see Your voice)
+<root>/.writer/voice/                    YYYY-MM-DD-HHMMSS-<hex>.md pieces gathered for the voice builder
 ```
 
 Rules the store enforces:
@@ -228,6 +238,9 @@ Rules the store enforces:
   is re-checked after cleaning to stay inside the project's own files.
 - **Images are checked by content,** not just declared type (PNG,
   JPEG, WebP, GIF; 10 MB max).
+- **Gathered voice pieces are capped:** 64 KB of text each, 50 in all.
+  Word uploads are read with the standard library only, with limits on
+  file size (5 MB), zip entries and decompressed size.
 
 ## Development
 

@@ -59,15 +59,16 @@ Out, for now (each reuses the save path built here):
 Each piece of writing becomes a **candidate** in a staging area in the
 writer's own folder (`<root>/.writer/voice/`), not in the reference
 folder. A candidate is a Markdown file with front matter: `origin`
-(`paste`, `project`, `url`, `upload`), the source title or URL, the
+(`paste`, `project`, `url`, `upload`, `tone`), the source title or URL, the
 date gathered, and its flag state.
 
 | Source | How | Notes |
 |---|---|---|
-| Paste | Text box | Up to 64 KB per piece. |
+| Paste | Text box | Every piece: up to 64 KB of text, 50 pieces in all. |
 | Writer piece | Pick from the project list | Reads the project's current draft. |
 | URL | scheff-forager `POST /gather`, as sources already do | The writer never fetches URLs itself. Readable text only. |
 | Upload | `.md`, `.txt`, `.docx` | `.docx` is read with the standard library (`archive/zip` + `encoding/xml`), no new dependency. Caps: 5 MB file, 2 MB uncompressed text, 2,000 zip entries. |
+| Current samples | Pick from `tone/` | So re-running starts from what Transform uses today (see Decisions). |
 
 Text is kept **verbatim**. The builder never paraphrases the author's
 writing, because a paraphrase is the model's voice, not theirs.
