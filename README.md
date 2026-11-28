@@ -34,7 +34,7 @@ As a container:
 docker run --rm -p 127.0.0.1:8445:8445 \
   -e WRITER_ROOT=/data -e WRITER_TOKEN="$(openssl rand -hex 24)" \
   -e WRITER_LLM_URL=... -e WRITER_LLM_KEY=... -e WRITER_MODEL=... \
-  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.3.0
+  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.3.1
 ```
 
 The container runs as a non-root user; give it a uid that can write
@@ -234,6 +234,15 @@ Rules the store enforces:
 ```
 go test ./...
 ```
+
+Images: `make image` builds one locally; `make ship HOST=…` streams one
+to a server.
+
+**Published images.** `ghcr.io/scheff-of-staff/scheff-writer` has amd64 and arm64
+builds of each release, so a server can pull instead of `make ship`.
+Maintainers publish with `make release VERSION=x.y.z` after
+`docker login ghcr.io` (a token with `write:packages`); it tags the
+version and `latest`.
 
 One third-party dependency: [goldmark](https://github.com/yuin/goldmark)
 (MIT), pinned, for Markdown rendering with raw HTML disabled.
