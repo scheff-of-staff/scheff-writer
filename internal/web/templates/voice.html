@@ -136,6 +136,31 @@
         .decide button:hover { filter: brightness(0.95); }
         .summary { font-size: 0.85rem; color: var(--color-text-muted); margin: 0 0 var(--space-3); }
         .empty { color: var(--color-text-muted); text-align: center; padding: var(--space-8) 0; }
+
+        .draft-bar {
+            display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap;
+            background: var(--color-primary); color: var(--color-text-light);
+            border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); margin-top: var(--space-12);
+        }
+        .draft-bar p { margin: 0; flex: 1 1 18rem; font-size: 0.9rem; }
+        .draft-bar strong { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; display: block; }
+        .draft-bar .result .form-result.ok { color: var(--color-text-light); }
+        .draft-bar .result .form-result.err { color: #ffc9b8; }
+        .draft-bar .busy { color: var(--color-text-light); opacity: 0.85; }
+        .draft-bar button.go:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .draft { margin-top: var(--space-6); }
+        .draft-meta { font-size: 0.8rem; color: var(--color-text-muted); margin: 0 0 var(--space-4); }
+        .stale { background: #fdecdf; color: #8a3a12; border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); font-size: 0.85rem; margin: 0 0 var(--space-4); }
+        .draft h3 { font-family: var(--font-display); font-size: 1.3rem; font-weight: 600; margin: var(--space-6) 0 var(--space-2); }
+        ul.points { margin: 0; padding-left: 1.2rem; }
+        ul.points li { margin: 0 0 var(--space-2); }
+        ul.points .from { display: block; font-size: 0.75rem; color: var(--color-text-muted); }
+        ol.samples { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+        ol.samples li { border-bottom: 1px solid var(--color-border); padding: var(--space-3) 0; counter-increment: s; }
+        ol.samples li::before { content: counter(s); font-weight: 700; color: var(--color-accent); margin-right: var(--space-2); }
+        ol.samples .why { font-size: 0.85rem; color: var(--color-text-muted); }
+        .next-step { font-size: 0.85rem; color: var(--color-text-muted); margin-top: var(--space-6); }
         .privacy {
             font-size: 0.85rem; color: var(--color-text-main); margin: var(--space-6) 0 0;
             background: var(--color-bg-sec); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
@@ -163,12 +188,12 @@
     <main>
         <section class="lede">
             <h2>Your voice</h2>
-            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Later steps draft a description of your voice and pick the best passages. Nothing changes your profile or samples until you review and save.</p>
+            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Then draft: a model describes your voice from the clear pieces and picks the passages that sound most like you. Nothing changes your profile or samples until you review and save.</p>
         </section>
         <ol class="steps" aria-label="Voice builder steps">
             <li class="now" aria-current="step">1 · Gather</li>
             <li class="now">2 · Check</li>
-            <li>3 · Draft</li>
+            <li class="now">3 · Draft</li>
             <li>4 · Review &amp; save</li>
         </ol>
 
@@ -279,6 +304,53 @@
         </ul>
         {{else}}
         <p class="empty">Nothing gathered yet. Three to five pieces that sound most like you is a good start; more gives the later steps more to choose from.</p>
+        {{end}}
+
+        <section class="draft-bar" aria-label="Draft">
+            <p><strong>Draft your voice</strong>{{if .ClearCount}}Sends the {{.ClearCount}} clear piece{{if ne .ClearCount 1}}s{{end}} to {{.VoiceModel}}. Takes a minute or two.{{else}}Clear at least one piece first. Three to five works best.{{end}}</p>
+            <form hx-post="/api/voice/draft" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <div class="row">
+                    <button class="go" type="submit" {{if not .ClearCount}}disabled{{end}}>{{if .Draft}}Redraft{{else}}Draft my voice{{end}}</button>
+                    <span class="busy">drafting…</span>
+                    <span class="result" role="status"></span>
+                </div>
+            </form>
+        </section>
+
+        {{with .Draft}}
+        <section class="draft" aria-label="Current draft">
+            <p class="draft-meta">Drafted {{.Created.Format "Jan 2, 15:04"}} UTC by {{.Model}}</p>
+            {{if .Stale}}<p class="stale">This draft is out of date: the clear pieces have changed since. Redraft to include them.</p>{{end}}
+
+            <h3>Voice — sentence-level</h3>
+            {{if .SentenceLevel}}
+            <ul class="points">
+                {{range .SentenceLevel}}<li>{{.Text}}{{if .Sources}}<span class="from">from {{range $i, $t := .Sources}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}</li>{{end}}
+            </ul>
+            {{else}}<p class="note">Nothing drafted for this section.</p>{{end}}
+
+            <h3>Voice — what I'd never write</h3>
+            {{if .NeverWrite}}
+            <ul class="points">
+                {{range .NeverWrite}}<li>{{.Text}}{{if .Sources}}<span class="from">from {{range $i, $t := .Sources}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}</li>{{end}}
+            </ul>
+            {{else}}<p class="note">Nothing drafted for this section.</p>{{end}}
+
+            <h3>Samples{{if .SamplesSize}} <span class="meta">{{len .Samples}} · {{.SamplesSize}}</span>{{end}}</h3>
+            {{if .Samples}}
+            <ol class="samples">
+                {{range .Samples}}
+                <li>
+                    <strong>{{.Title}}</strong> <span class="tag">{{.Origin}}</span>
+                    {{if .Reason}}<div class="why">{{.Reason}}</div>{{end}}
+                    <details><summary>Show passage</summary><pre>{{.Text}}</pre></details>
+                </li>
+                {{end}}
+            </ol>
+            {{else}}<p class="note">No passages were long enough to sample.</p>{{end}}
+
+            <p class="next-step">Reviewing, editing and saving this to your profile and samples is the next step. Nothing has been changed yet.</p>
+        </section>
         {{end}}
     </main>
     <script src="/static/htmx.min.js"></script>

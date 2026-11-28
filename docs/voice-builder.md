@@ -1,6 +1,7 @@
 # Voice builder (design)
 
-Status: **accepted**, building (V1a first). Discuss changes on the pull request
+Status: **accepted**, building. V1a (gather), V1b (flag) and V1c
+(draft and select) are built; V1d (review and save) is next. Discuss changes on the pull request
 that adds this file.
 
 ## Why
@@ -99,12 +100,18 @@ candidate with an uncleared flag can't be used in a draft or saved.
 
 ### 3. Draft
 
-One model call reads the cleared candidates (within a budget; the
-largest pieces are trimmed first) and returns JSON:
+One model call reads the cleared candidates (within a 96 KB budget,
+shared so the largest pieces are trimmed first) plus the current voice
+sections of `profile.md`, if any, and returns JSON:
 
-- the two voice sections, as Markdown, capped at 2 KB together;
-- a short "evidence" note per bullet: which candidate it came from, so
-  the author can check the claim.
+- the two voice sections as lists of short bullets (at most 10 and 6),
+  capped at 2 KB together;
+- for each bullet, the candidates that support it, so the author can
+  check the claim.
+
+The writer builds the Markdown from those strings itself, stripping
+line breaks and heading or list marks, so a reply can't add structure
+to the profile. Bullets citing unknown pieces keep only the known ones.
 
 The prompt treats candidate text as **untrusted data** (a fetched page
 may contain instructions). The output is a draft shown to the author,
@@ -113,7 +120,10 @@ never written anywhere on its own.
 ### 4. Select
 
 The builder splits each cleared candidate into passages (paragraph
-groups of roughly 600 to 2,000 characters) and gives each an ID. A
+groups of roughly 600 to 2,000 bytes, long paragraphs cut at sentence
+ends) and gives each an ID. When the passages exceed 120 KB they're
+offered round-robin (each piece's first, then each piece's second, …)
+so no single piece crowds out the others. A
 second model call returns **only IDs**, ranked by how well each passage
 shows the voice, with a one-line reason. The writer then:
 
@@ -121,6 +131,11 @@ shows the voice, with a one-line reason. The writer then:
   at most 8 passages and at most 2 from any one piece;
 - uses the passage text from its own split, so the model can't alter
   an excerpt.
+
+The draft and the samples are saved together as
+`.writer/voice/draft.json`, with the ID and a text hash of every piece
+they were built from. The page marks the draft out of date when the
+clear pieces change.
 
 ### 5. Review and save
 

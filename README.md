@@ -95,9 +95,19 @@ anything matching your own patterns (`WRITER_VOICE_PATTERNS`, a file in
 the `.pii-patterns` format: one case-insensitive regular expression per
 line). For each hit you choose **Keep** (fine to share) or **Redact**
 (every occurrence becomes a placeholder such as `[email]`). Only pieces
-with nothing left to check go on to later steps, which will draft your
-voice and pick the best passages, with nothing saved to `profile.md` or
-`tone/` until you review it. Design:
+with nothing left to check go on to the draft.
+
+**Draft my voice** sends the clear pieces to the model
+(`WRITER_VOICE_MODEL`, or `WRITER_MODEL` when unset) in two calls. The
+first drafts the two voice sections of `profile.md` as short bullets,
+each naming the pieces it came from, building on your current sections
+if you have them. The second only ranks passages; the writer cuts the
+passages from your text itself and packs the best into the same budget
+Transform uses (32 KB, at most 8, no more than 2 from one piece), so
+samples are always your words. The draft is saved in the writer's
+folder and marked out of date when the clear pieces change. Reviewing
+and saving it to `profile.md` and `tone/` is the next step; until then
+nothing in the reference folder changes. Design:
 [docs/voice-builder.md](docs/voice-builder.md).
 
 ## Security
@@ -236,6 +246,7 @@ name, kind, model, depth, sizes, tokens and timing, never the content.
 <root>/06_Reference/profile.md, tone/    voice references (read only; see Your voice)
 <root>/.writer/voice/                    YYYY-MM-DD-HHMMSS-<hex>.md pieces gathered for the voice builder,
                                          plus <id>.kept.json (values you chose to keep)
+                                         and draft.json (the latest voice draft)
 ```
 
 Rules the store enforces:

@@ -104,6 +104,7 @@ func main() {
 
 		Fetcher:      fetcher,
 		VoiceScanner: voiceScanner,
+		VoiceModel:   os.Getenv("WRITER_VOICE_MODEL"),
 
 		APIToken:         apiToken,
 		APIModels:        apiModels,

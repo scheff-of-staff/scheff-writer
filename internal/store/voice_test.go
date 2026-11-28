@@ -322,3 +322,100 @@ func TestRedactCandidateValidation(t *testing.T) {
 		t.Error("bad id accepted")
 	}
 }
+
+func TestVoiceDraftRoundTrip(t *testing.T) {
+	s, _ := newStore(t)
+	if d, err := s.VoiceDraft(); err != nil || d != nil {
+		t.Fatalf("no draft yet: d = %v, err = %v", d, err)
+	}
+	in := &VoiceDraft{
+		Created:       time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC),
+		Model:         "voice-model",
+		SentenceLevel: []VoicePoint{{Text: "Short sentences.", Pieces: []string{"c1"}}},
+		NeverWrite:    []VoicePoint{{Text: "No filler.", Pieces: []string{"c2"}}},
+		Samples:       []VoiceSample{{CandidateID: "c1", Title: "T", Origin: "paste", Text: "Verbatim passage.", Reason: "Dry."}},
+		Basis:         []VoiceBasis{{CandidateID: "c1", Hash: "abc"}},
+	}
+	if err := s.SaveVoiceDraft(in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.VoiceDraft()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Model != "voice-model" || out.SentenceLevel[0].Text != "Short sentences." ||
+		out.Samples[0].Text != "Verbatim passage." || out.Basis[0].Hash != "abc" || !out.Created.Equal(in.Created) {
+		t.Fatalf("round trip = %+v", out)
+	}
+	// The draft file isn't listed as a candidate.
+	if list, _ := s.Candidates(); len(list) != 0 {
+		t.Fatalf("candidates = %d", len(list))
+	}
+	if _, err := os.Stat(filepath.Join(s.Root, "06_Reference")); !os.IsNotExist(err) {
+		t.Fatal("saving a draft touched the reference folder")
+	}
+}
+
+func TestCandidateHashChangesWithText(t *testing.T) {
+	a, b := CandidateHash("one"), CandidateHash("one ")
+	if a == "" || a == b || a != CandidateHash("one") {
+		t.Fatalf("hashes: %q %q", a, b)
+	}
+}
+
+const profileFixture = `---
+type: reference
+name: ""
+---
+
+# Profile
+
+Intro paragraph.
+
+## Who I am
+
+An engineer.
+
+## Voice — sentence-level
+
+- Short declarative sentences.
+- Dry, not snarky.
+
+## Voice — what I'd never write
+
+- "Synergies."
+
+## Audience
+
+Peers.
+`
+
+func TestVoiceSections(t *testing.T) {
+	s, _ := newStore(t)
+	sent, never, err := s.VoiceSections()
+	if err != nil || sent != "" || never != "" {
+		t.Fatalf("no profile: %q %q %v", sent, never, err)
+	}
+	dir := filepath.Join(s.Root, "06_Reference")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "profile.md"), []byte(profileFixture), 0o644)
+	sent, never, err = s.VoiceSections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent != "- Short declarative sentences.\n- Dry, not snarky." || never != `- "Synergies."` {
+		t.Fatalf("sections = %q / %q", sent, never)
+	}
+}
+
+func TestVoiceSectionsIgnoresTemplatePlaceholder(t *testing.T) {
+	s, _ := newStore(t)
+	dir := filepath.Join(s.Root, "06_Reference")
+	_ = os.MkdirAll(dir, 0o755)
+	tpl := "# Profile\n\n## Voice — sentence-level\n\n(Bullets are fine. Specific. Example:\n- Short.)\n\n## Voice — what I'd never write\n\n(Two-three lines.)\n"
+	_ = os.WriteFile(filepath.Join(dir, "profile.md"), []byte(tpl), 0o644)
+	sent, never, err := s.VoiceSections()
+	if err != nil || sent != "" || never != "" {
+		t.Fatalf("template read as content: %q / %q (%v)", sent, never, err)
+	}
+}

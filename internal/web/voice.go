@@ -101,7 +101,13 @@ func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 			toneAvailable = append(toneAvailable, n)
 		}
 	}
+	voiceModel := s.voiceClient().Model
+	if voiceModel == "" {
+		voiceModel = "the model"
+	}
 	s.render(w, "voice.html", map[string]any{
+		"Draft":         s.draftForPage(cands),
+		"VoiceModel":    voiceModel,
 		"Auth":          s.cfg.Token != "",
 		"Candidates":    views,
 		"Count":         len(cands),
