@@ -105,21 +105,33 @@ func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 	if voiceModel == "" {
 		voiceModel = "the model"
 	}
+	curSentence, curNever, err := s.cfg.Store.VoiceSections()
+	if err != nil {
+		log.Printf("voice: profile: %v", err)
+	}
+	profileHash, err := s.cfg.Store.ProfileHash()
+	if err != nil {
+		log.Printf("voice: profile hash: %v", err)
+	}
 	s.render(w, "voice.html", map[string]any{
-		"Draft":         s.draftForPage(cands),
-		"VoiceModel":    voiceModel,
-		"Auth":          s.cfg.Token != "",
-		"Candidates":    views,
-		"Count":         len(cands),
-		"ClearCount":    clear,
-		"Max":           store.MaxCandidates,
-		"TotalSize":     kb(total),
-		"Projects":      available,
-		"ToneNames":     toneAvailable,
-		"HasFetcher":    s.cfg.Fetcher != nil,
-		"MaxPieceKB":    store.MaxCandidateText / 1024,
-		"MaxUploadMB":   maxVoiceFile >> 20,
-		"ProjectsTotal": len(projects),
+		"Draft":           s.draftForPage(cands),
+		"CurrentSentence": curSentence,
+		"CurrentNever":    curNever,
+		"ProfileHash":     profileHash,
+		"CurrentTone":     toneNames,
+		"VoiceModel":      voiceModel,
+		"Auth":            s.cfg.Token != "",
+		"Candidates":      views,
+		"Count":           len(cands),
+		"ClearCount":      clear,
+		"Max":             store.MaxCandidates,
+		"TotalSize":       kb(total),
+		"Projects":        available,
+		"ToneNames":       toneAvailable,
+		"HasFetcher":      s.cfg.Fetcher != nil,
+		"MaxPieceKB":      store.MaxCandidateText / 1024,
+		"MaxUploadMB":     maxVoiceFile >> 20,
+		"ProjectsTotal":   len(projects),
 	})
 }
 

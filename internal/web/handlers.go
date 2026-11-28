@@ -218,7 +218,8 @@ func (s *server) handlePreview(w http.ResponseWriter, r *http.Request) {
 
 // --- model calls -----------------------------------------------------
 
-// voice loads the read-only voice references. Missing ones are normal.
+// voice loads the voice references for a model call. Missing ones are
+// normal.
 func (s *server) voice() (profile string, tone []string) {
 	profile, err := s.cfg.Store.Profile()
 	if err != nil {

@@ -153,14 +153,29 @@
         .draft-meta { font-size: 0.8rem; color: var(--color-text-muted); margin: 0 0 var(--space-4); }
         .stale { background: #fdecdf; color: #8a3a12; border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); font-size: 0.85rem; margin: 0 0 var(--space-4); }
         .draft h3 { font-family: var(--font-display); font-size: 1.3rem; font-weight: 600; margin: var(--space-6) 0 var(--space-2); }
-        ul.points { margin: 0; padding-left: 1.2rem; }
-        ul.points li { margin: 0 0 var(--space-2); }
-        ul.points .from { display: block; font-size: 0.75rem; color: var(--color-text-muted); }
         ol.samples { margin: 0; padding: 0; list-style: none; counter-reset: s; }
         ol.samples li { border-bottom: 1px solid var(--color-border); padding: var(--space-3) 0; counter-increment: s; }
         ol.samples li::before { content: counter(s); font-weight: 700; color: var(--color-accent); margin-right: var(--space-2); }
         ol.samples .why { font-size: 0.85rem; color: var(--color-text-muted); }
-        .next-step { font-size: 0.85rem; color: var(--color-text-muted); margin-top: var(--space-6); }
+        .next-step { font-size: 0.85rem; color: var(--color-text-muted); margin-top: var(--space-3); }
+        .compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: start; }
+        .col-label { display: block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); margin-bottom: var(--space-1); }
+        pre.current {
+            white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-family: var(--font-display); font-size: 0.95rem;
+            border: 1px dashed var(--color-border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); color: var(--color-text-muted);
+        }
+        .compare textarea {
+            width: 100%; box-sizing: border-box; font-family: var(--font-display); font-size: 0.95rem; line-height: 1.5;
+            padding: var(--space-2) var(--space-3); border: 1px solid var(--color-primary); border-radius: var(--radius-md); resize: vertical;
+        }
+        .compare textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+        .compare .from { display: block; font-size: 0.75rem; color: var(--color-text-muted); margin-top: var(--space-1); }
+        .none { font-size: 0.85rem; color: var(--color-text-muted); font-style: italic; margin: 0; }
+        label.pick { cursor: pointer; }
+        .archive-note { font-size: 0.85rem; color: var(--color-text-muted); margin: var(--space-3) 0 0; overflow-wrap: anywhere; }
+        .save-bar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+        .save-bar .busy { display: none; }
+        form.htmx-request .save-bar .busy { display: inline; }
         .privacy {
             font-size: 0.85rem; color: var(--color-text-main); margin: var(--space-6) 0 0;
             background: var(--color-bg-sec); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
@@ -172,6 +187,7 @@
             main { padding: var(--space-6) var(--space-4) var(--space-12); }
             .piece-head { flex-wrap: wrap; }
             ul.flags li { grid-template-columns: 1fr; }
+            .compare { grid-template-columns: 1fr; }
         }
     </style>
 </head>
@@ -188,13 +204,13 @@
     <main>
         <section class="lede">
             <h2>Your voice</h2>
-            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Then draft: a model describes your voice from the clear pieces and picks the passages that sound most like you. Nothing changes your profile or samples until you review and save.</p>
+            <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Then draft: a model describes your voice from the clear pieces and picks the passages that sound most like you. You review and edit it before anything is saved. Nothing changes your profile or samples until you review and save.</p>
         </section>
         <ol class="steps" aria-label="Voice builder steps">
             <li class="now" aria-current="step">1 · Gather</li>
             <li class="now">2 · Check</li>
             <li class="now">3 · Draft</li>
-            <li>4 · Review &amp; save</li>
+            <li class="now">4 · Review &amp; save</li>
         </ol>
 
         <div class="gather">
@@ -318,39 +334,62 @@
         </section>
 
         {{with .Draft}}
-        <section class="draft" aria-label="Current draft">
-            <p class="draft-meta">Drafted {{.Created.Format "Jan 2, 15:04"}} UTC by {{.Model}}</p>
-            {{if .Stale}}<p class="stale">This draft is out of date: the clear pieces have changed since. Redraft to include them.</p>{{end}}
+        <form class="draft" aria-label="Review and save" hx-post="/api/voice/save" hx-target="find .save-result" hx-swap="innerHTML" hx-disabled-elt="find button.save">
+            <input type="hidden" name="draft_created" value="{{.CreatedStamp}}">
+            <input type="hidden" name="profile_hash" value="{{$.ProfileHash}}">
+            <p class="draft-meta">Drafted {{.Created.Format "Jan 2, 15:04"}} UTC by {{.Model}}. Edit anything before saving.</p>
+            {{if .Stale}}<p class="stale">This draft is out of date: the clear pieces have changed since. Redraft before saving.</p>{{end}}
 
             <h3>Voice — sentence-level</h3>
-            {{if .SentenceLevel}}
-            <ul class="points">
-                {{range .SentenceLevel}}<li>{{.Text}}{{if .Sources}}<span class="from">from {{range $i, $t := .Sources}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}</li>{{end}}
-            </ul>
-            {{else}}<p class="note">Nothing drafted for this section.</p>{{end}}
+            <div class="compare">
+                <div>
+                    <span class="col-label">Now in your profile</span>
+                    {{if $.CurrentSentence}}<pre class="current">{{$.CurrentSentence}}</pre>{{else}}<p class="none">Nothing yet.</p>{{end}}
+                </div>
+                <div>
+                    <label class="col-label" for="v-sentence">Proposed</label>
+                    <textarea id="v-sentence" name="sentence" rows="{{len .SentenceLevel | add 2}}">{{.ProposedSentence}}</textarea>
+                    {{range .SentenceLevel}}{{if .Sources}}<span class="from">“{{.Text}}”: from {{range $i, $t := .Sources}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}{{end}}
+                </div>
+            </div>
 
             <h3>Voice — what I'd never write</h3>
-            {{if .NeverWrite}}
-            <ul class="points">
-                {{range .NeverWrite}}<li>{{.Text}}{{if .Sources}}<span class="from">from {{range $i, $t := .Sources}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}</li>{{end}}
-            </ul>
-            {{else}}<p class="note">Nothing drafted for this section.</p>{{end}}
+            <div class="compare">
+                <div>
+                    <span class="col-label">Now in your profile</span>
+                    {{if $.CurrentNever}}<pre class="current">{{$.CurrentNever}}</pre>{{else}}<p class="none">Nothing yet.</p>{{end}}
+                </div>
+                <div>
+                    <label class="col-label" for="v-never">Proposed</label>
+                    <textarea id="v-never" name="never" rows="{{len .NeverWrite | add 2}}">{{.ProposedNever}}</textarea>
+                    {{range .NeverWrite}}{{if .Sources}}<span class="from">“{{.Text}}”: from {{range $i, $t := .Sources}}{{if $i}}, {{end}}{{$t}}{{end}}</span>{{end}}{{end}}
+                </div>
+            </div>
 
             <h3>Samples{{if .SamplesSize}} <span class="meta">{{len .Samples}} · {{.SamplesSize}}</span>{{end}}</h3>
             {{if .Samples}}
             <ol class="samples">
-                {{range .Samples}}
+                {{range $i, $s := .Samples}}
                 <li>
-                    <strong>{{.Title}}</strong> <span class="tag">{{.Origin}}</span>
-                    {{if .Reason}}<div class="why">{{.Reason}}</div>{{end}}
-                    <details><summary>Show passage</summary><pre>{{.Text}}</pre></details>
+                    <label class="pick"><input type="checkbox" name="sample" value="{{$i}}" checked> <strong>{{$s.Title}}</strong></label> <span class="tag">{{$s.Origin}}</span>
+                    {{if $s.Reason}}<div class="why">{{$s.Reason}}</div>{{end}}
+                    <details><summary>Show passage</summary><pre>{{$s.Text}}</pre></details>
                 </li>
                 {{end}}
             </ol>
-            {{else}}<p class="note">No passages were long enough to sample.</p>{{end}}
+            {{if $.CurrentTone}}
+            <p class="archive-note">Saving with any sample ticked replaces your current samples. These move to <code>tone/archive/</code>, nothing is deleted:
+                {{range $i, $n := $.CurrentTone}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</p>
+            {{end}}
+            {{else}}<p class="note">No passages were long enough to sample. Saving changes only the voice sections.</p>{{end}}
 
-            <p class="next-step">Reviewing, editing and saving this to your profile and samples is the next step. Nothing has been changed yet.</p>
-        </section>
+            <div class="save-bar">
+                <button type="submit" class="go save" {{if .Stale}}disabled{{end}}>Save to my profile</button>
+                <span class="busy">saving…</span>
+                <span class="save-result" role="status"></span>
+            </div>
+            <p class="next-step">Saving rewrites only these two sections of <code>profile.md</code>; everything else in it stays as it is. Your gathered pieces stay here for next time.</p>
+        </form>
         {{end}}
     </main>
     <script src="/static/htmx.min.js"></script>

@@ -9,7 +9,8 @@ import (
 )
 
 // Profile returns the voice/background reference (profile.md body),
-// or "" when there is none. Read-only: the writer never edits it.
+// or "" when there is none. Only SaveVoice (an explicit, reviewed save
+// by the author) ever writes profile.md.
 func (s *Store) Profile() (string, error) {
 	raw, err := readFile(filepath.Join(s.Root, s.ReferenceDir, "profile.md"))
 	if errors.Is(err, ErrNotFound) {

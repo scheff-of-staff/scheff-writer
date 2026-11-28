@@ -8,10 +8,13 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
@@ -26,6 +29,7 @@ const (
 	maxSamples        = 8
 	maxPerPiece       = 2
 	draftTimeout      = 8 * time.Minute
+	profileSendLimit  = 4 * 1024 // Transform and chat send the first 4 KB of profile.md
 )
 
 // voiceClient is the model client for the voice builder: the writer's
@@ -187,10 +191,13 @@ func toPoints(bs []llm.VoiceBullet, idOf map[string]string) []store.VoicePoint {
 // draftView is the draft as the page shows it.
 type draftView struct {
 	*store.VoiceDraft
-	Stale         bool
-	SentenceLevel []pointView
-	NeverWrite    []pointView
-	SamplesSize   string
+	Stale            bool
+	SentenceLevel    []pointView
+	NeverWrite       []pointView
+	SamplesSize      string
+	ProposedSentence string // editable Markdown on the review page
+	ProposedNever    string
+	CreatedStamp     string // echoed back on save
 }
 
 type pointView struct {
@@ -228,6 +235,8 @@ func (s *server) draftForPage(cands []store.Candidate) *draftView {
 		return out
 	}
 	v.SentenceLevel, v.NeverWrite = view(d.SentenceLevel), view(d.NeverWrite)
+	v.ProposedSentence, v.ProposedNever = bulletLines(v.SentenceLevel), bulletLines(v.NeverWrite)
+	v.CreatedStamp = d.Created.Format(time.RFC3339Nano)
 	total := 0
 	for _, smp := range d.Samples {
 		total += len(smp.Text)
@@ -271,4 +280,90 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// bulletLines renders drafted points as the Markdown list the author
+// edits on the review page.
+func bulletLines(ps []pointView) string {
+	lines := make([]string, len(ps))
+	for i, p := range ps {
+		lines[i] = "- " + p.Text
+	}
+	return strings.Join(lines, "\n")
+}
+
+// handleVoiceSave applies a reviewed draft: the edited voice sections
+// from the form, and the ticked samples taken from the saved draft
+// (never from the form). It is the only route that writes to the
+// reference folder.
+func (s *server) handleVoiceSave(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 3*store.MaxVoiceSection+16*1024)
+	if err := r.ParseForm(); err != nil {
+		fragmentErr(w, "The voice sections are too long.")
+		return
+	}
+	d, err := s.cfg.Store.VoiceDraft()
+	if err != nil || d == nil {
+		fragmentErr(w, "There's no draft to save. Draft your voice first.")
+		return
+	}
+	if r.PostFormValue("draft_created") != d.Created.Format(time.RFC3339Nano) {
+		fragmentErr(w, "A newer draft exists. Reload the page and review that one.")
+		return
+	}
+	cands, err := s.cfg.Store.Candidates()
+	if err != nil {
+		fragmentErr(w, "Couldn't read the gathered pieces.")
+		return
+	}
+	if v := s.draftForPage(cands); v == nil || v.Stale {
+		fragmentErr(w, "This draft is out of date. Redraft before saving.")
+		return
+	}
+
+	picked := map[int]bool{}
+	var samples []store.NewToneSample
+	for _, raw := range r.PostForm["sample"] {
+		i, err := strconv.Atoi(raw)
+		if err != nil || i < 0 || i >= len(d.Samples) || picked[i] {
+			continue
+		}
+		picked[i] = true
+	}
+	for i, smp := range d.Samples {
+		if picked[i] {
+			samples = append(samples, store.NewToneSample{Title: smp.Title, Origin: smp.Origin, Ref: smp.Ref, Text: smp.Text})
+		}
+	}
+
+	res, err := s.cfg.Store.SaveVoice(store.SaveVoiceRequest{
+		ExpectProfileHash: r.PostFormValue("profile_hash"),
+		Sentence:          r.PostFormValue("sentence"),
+		Never:             r.PostFormValue("never"),
+		Samples:           samples,
+	})
+	if err != nil {
+		var ce store.CandidateError
+		if errors.As(err, &ce) {
+			fragmentErr(w, ce.Error())
+			return
+		}
+		log.Printf("voice: save: %v", err)
+		fragmentErr(w, "Saving failed. Nothing was changed.")
+		return
+	}
+	if err := s.cfg.Store.ClearVoiceDraft(); err != nil {
+		log.Printf("voice: save: clear draft: %v", err)
+	}
+	// Metadata only.
+	log.Printf("voice: saved samples=%d archived=%d profile_bytes=%d", res.Written, res.Archived, res.ProfileBytes)
+
+	msg := "Saved. Transform and chat now use your new voice."
+	if res.Archived > 0 {
+		msg += fmt.Sprintf(" %d earlier sample%s moved to %s.", res.Archived, plural(res.Archived), template.HTMLEscapeString(res.ArchiveDir))
+	}
+	if res.ProfileBytes > profileSendLimit {
+		msg += fmt.Sprintf(" Note: your profile is now %s and only the first 4 KB is sent to the model.", kb(res.ProfileBytes))
+	}
+	fragmentOK(w, msg, 3)
 }

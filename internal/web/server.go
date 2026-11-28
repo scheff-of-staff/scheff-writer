@@ -124,6 +124,7 @@ func New(cfg Config) (http.Handler, error) {
 		}
 	}
 	funcs := template.FuncMap{
+		"add":     func(a, b int) int { return a + b },
 		"homeURL": func() string { return cfg.HomeURL },
 		"model": func() string {
 			if cfg.LLM.Model == "" {
@@ -180,6 +181,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /api/voice/remove", s.handleVoiceRemove)
 	mux.HandleFunc("POST /api/voice/flag", s.handleVoiceFlag)
 	mux.HandleFunc("POST /api/voice/draft", s.handleVoiceDraft)
+	mux.HandleFunc("POST /api/voice/save", s.handleVoiceSave)
 	if cfg.APIToken != "" {
 		mux.HandleFunc("POST /api/v1/projects/{slug}/chat", s.handleAPIChat)
 	}
