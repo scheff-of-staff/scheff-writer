@@ -1,0 +1,12 @@
+# Only the Go sources are needed to build the image. Keep local,
+# gitignored files (personal-data patterns, host settings, tool caches)
+# out of the build context entirely.
+.git
+.github
+.impeccable
+.pii-patterns
+local.mk
+bin
+docs
+scripts
+*.md
