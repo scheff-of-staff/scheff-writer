@@ -51,7 +51,9 @@ both in the reference folder (`<root>/06_Reference/`, or
 | `profile.md` | A short description of who you are, what you write about, how your sentences sound, what you'd never write, and who reads you | first 4 KB of the body (front matter is not sent) |
 | `tone/*.md` | Past pieces you wrote, one per file, raw Markdown | the 8 most recently modified files, 8 KB each, 32 KB in total |
 
-Both are optional and read-only: the writer never edits them. Without
+Both are optional. The writer changes them only when you save a
+reviewed voice from the **Your voice** page (below); Transform and chat
+only read them. Without
 them, Transform still polishes, just without your voice. The project
 page shows what it found ("no profile.md", "3 tone samples").
 
@@ -81,23 +83,39 @@ change.
 piece into `tone/` shifts the voice towards it. Remove samples that no
 longer sound like you rather than letting them pile up.
 
-**Voice builder (in progress).** The **Your voice** page (`/voice`)
-gathers your own writing in one place: pasted text, pieces from the
-writer, published URLs (through forager), `.md`, `.txt` or `.docx`
-uploads and your current `tone/` samples, each kept exactly as written.
-Gathered pieces stay in the writer's own folder and nothing is sent to
-a model yet.
+**Voice builder.** Instead of setting these up by hand, the **Your
+voice** page (`/voice`) builds them from your own writing in four steps:
 
-Each piece is then **checked for anything private**: email addresses,
-phone numbers, links to internal hosts (IP addresses, single-word hosts,
-`.local`, `.corp`, `.internal`, `.lan`, `.ts.net` and similar) and
-anything matching your own patterns (`WRITER_VOICE_PATTERNS`, a file in
-the `.pii-patterns` format: one case-insensitive regular expression per
-line). For each hit you choose **Keep** (fine to share) or **Redact**
-(every occurrence becomes a placeholder such as `[email]`). Only pieces
-with nothing left to check go on to later steps, which will draft your
-voice and pick the best passages, with nothing saved to `profile.md` or
-`tone/` until you review it. Design:
+1. **Gather** pasted text, pieces from the writer, published URLs
+   (through forager), `.md`, `.txt` or `.docx` uploads and your current
+   `tone/` samples, each kept exactly as written in the writer's own
+   folder (`.writer/voice/`).
+2. **Check** each piece for anything private: email addresses, phone
+   numbers, links to internal hosts (IP addresses, single-word hosts,
+   `.local`, `.corp`, `.internal`, `.lan`, `.ts.net` and similar) and
+   anything matching your own patterns (`WRITER_VOICE_PATTERNS`, a file
+   in the `.pii-patterns` format: one case-insensitive regular
+   expression per line). For each hit choose **Keep** or **Redact**
+   (every occurrence becomes a placeholder such as `[email]`). Only
+   pieces with nothing left to check go on.
+3. **Draft** sends the clear pieces to the model (`WRITER_VOICE_MODEL`,
+   or `WRITER_MODEL` when unset) in two calls. The first drafts the two
+   voice sections of `profile.md` as short bullets, each naming the
+   pieces it came from, building on your current sections. The second
+   only ranks passages: the writer cuts them from your text itself and
+   packs the best into the budget Transform uses (32 KB, at most 8, no
+   more than 2 from one piece), so samples are always your words.
+4. **Review and save.** Your current and proposed sections side by
+   side, the proposed ones editable, and each sample with a checkbox.
+   **Save** rewrites only those two sections of `profile.md` (front
+   matter and every other section stay byte-for-byte; a missing profile
+   is created), moves your current samples to `tone/archive/<stamp>/`
+   and writes the ticked ones. It's refused if `profile.md` changed
+   since the page loaded or the draft is out of date, and undone if any
+   step fails.
+
+Nothing is sent to a model before step 3, and nothing in the reference
+folder changes before step 4. Design:
 [docs/voice-builder.md](docs/voice-builder.md).
 
 ## Security
@@ -125,6 +143,14 @@ voice and pick the best passages, with nothing saved to `profile.md` or
   them and return JSON only; nothing in a source is executed or
   followed. PDF uploads are checked by content (`%PDF-`), capped at
   30 MB, and read in memory; only the extract is saved, never the file.
+- **The voice builder writes your reference folder only on Save.**
+  Gathered pieces are checked for private details before any can be
+  sent to a model; model replies are reduced to short bullets and
+  passage IDs, so they can't add structure to `profile.md` or supply
+  sample text; and Save is refused on a stale draft or a profile that
+  changed meanwhile. Your patterns file is never logged or echoed. The
+  voice routes are outside `/api/v1/`, so the API token can't reach
+  them.
 - Run it behind TLS (Tailscale Serve, a reverse proxy) on a private
   network. It is a single-author tool, not a multi-user service.
 
@@ -233,9 +259,11 @@ name, kind, model, depth, sizes, tokens and timing, never the content.
 <root>/04_Projects/<slug>/sources/       YYYY-MM-DD-HHMMSS-<title>.md extracts
 <root>/04_Projects/<slug>/attachments/   YYYY-MM-DD-HHMMSS-<hex>.<png|jpg|webp|gif>
 <root>/04_Projects/<slug>/chat.md        "## User <time>" / "## Assistant <time>" turns
-<root>/06_Reference/profile.md, tone/    voice references (read only; see Your voice)
+<root>/06_Reference/profile.md, tone/    voice references (see Your voice; written only by a reviewed save)
+<root>/06_Reference/tone/archive/<stamp>/ samples replaced by a voice save (never deleted)
 <root>/.writer/voice/                    YYYY-MM-DD-HHMMSS-<hex>.md pieces gathered for the voice builder,
                                          plus <id>.kept.json (values you chose to keep)
+                                         and draft.json (the latest voice draft)
 ```
 
 Rules the store enforces:

@@ -7,7 +7,8 @@
 //	<root>/<projects>/<slug>/sources/       source extracts
 //	<root>/<projects>/<slug>/attachments/   images
 //	<root>/<projects>/<slug>/chat.md        writing-assistant thread
-//	<root>/<reference>/profile.md, tone/    voice references (read-only)
+//	<root>/<reference>/profile.md, tone/    voice references (written only by SaveVoice)
+//	<root>/.writer/voice/                    voice builder staging and draft
 //
 // Standalone, <root> is any folder. With Scheff, <root> is the vault
 // and the writer becomes the owner of those paths per the contracts.
@@ -43,6 +44,8 @@ type Store struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+
+	failProfileWrite bool // test hook: SaveVoice fails before writing profile.md
 }
 
 // New returns a Store with the Scheff vault defaults.

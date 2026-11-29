@@ -62,6 +62,9 @@ type Config struct {
 	// (built-in checks plus the operator's patterns). Nil runs the
 	// built-in checks only.
 	VoiceScanner *voiceflag.Scanner
+	// VoiceModel, when set, is the model alias for the voice builder's
+	// draft and select calls; empty uses the LLM client's model.
+	VoiceModel string
 
 	// APIToken turns on the JSON API under /api/v1/ (see api.go). It
 	// must differ from Token and be at least 16 characters. Empty
@@ -83,6 +86,7 @@ type server struct {
 	apiModels map[string]bool
 	apiSem    chan struct{}
 	sourceSem chan struct{}
+	draftSem  chan struct{}
 }
 
 // New builds the HTTP handler.
@@ -112,6 +116,7 @@ func New(cfg Config) (http.Handler, error) {
 		apiModels: map[string]bool{cfg.LLM.Model: true},
 		apiSem:    make(chan struct{}, cfg.APIMaxConcurrent),
 		sourceSem: make(chan struct{}, maxSourcesAtOnce),
+		draftSem:  make(chan struct{}, 1),
 	}
 	for _, m := range cfg.APIModels {
 		if m = strings.TrimSpace(m); m != "" {
@@ -119,6 +124,7 @@ func New(cfg Config) (http.Handler, error) {
 		}
 	}
 	funcs := template.FuncMap{
+		"add":     func(a, b int) int { return a + b },
 		"homeURL": func() string { return cfg.HomeURL },
 		"model": func() string {
 			if cfg.LLM.Model == "" {
@@ -174,6 +180,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /api/voice/upload", s.handleVoiceUpload)
 	mux.HandleFunc("POST /api/voice/remove", s.handleVoiceRemove)
 	mux.HandleFunc("POST /api/voice/flag", s.handleVoiceFlag)
+	mux.HandleFunc("POST /api/voice/draft", s.handleVoiceDraft)
+	mux.HandleFunc("POST /api/voice/save", s.handleVoiceSave)
 	if cfg.APIToken != "" {
 		mux.HandleFunc("POST /api/v1/projects/{slug}/chat", s.handleAPIChat)
 	}
