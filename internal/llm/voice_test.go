@@ -2,6 +2,9 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -161,3 +164,67 @@ func TestSelectPassagesErrors(t *testing.T) {
 		t.Error("no passages: no error")
 	}
 }
+
+func TestDraftVoiceAcceptsPlainStringBullets(t *testing.T) {
+	c, _ := extractServer(t, `{"sentence_level":["Short declarative sentences.","Dry humour."],"never_write":["No filler."]}`)
+	d, err := c.DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.SentenceLevel) != 2 || d.SentenceLevel[1].Text != "Dry humour." || len(d.SentenceLevel[0].Pieces) != 0 || len(d.NeverWrite) != 1 {
+		t.Fatalf("draft = %+v", d)
+	}
+}
+
+func TestDraftVoiceFindsJSONInsideProse(t *testing.T) {
+	reply := "Here is the voice description you asked for:\n\n```json\n" + okDraftJSON + "\n```\n\nLet me know if you want changes."
+	c, _ := extractServer(t, reply)
+	d, err := c.DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.SentenceLevel) != 1 {
+		t.Fatalf("draft = %+v", d)
+	}
+}
+
+func TestDraftVoiceTruncatedReplyIsReportedAsSuch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"sentence_level":[{"text":"Short`}, "finish_reason": "length"}},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	_, err := New(srv.URL, "k", "m").DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces})
+	if err == nil || !strings.Contains(err.Error(), "cut off") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "Short") {
+		t.Fatal("error echoes reply content")
+	}
+}
+
+func TestDraftVoiceParseErrorDescribesShapeWithoutContent(t *testing.T) {
+	c, _ := extractServer(t, `{"sentence_level": "SECRET-LOOKING TEXT", "never_write": 42}`)
+	_, err := c.DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("error echoes reply content: %v", err)
+	}
+}
+
+func TestSelectPassagesAcceptsPlainIDs(t *testing.T) {
+	c, _ := extractServer(t, `Sure! {"ranked":["S2","S1"]}`)
+	ps := []PassageRef{{Label: "S1", Text: "a"}, {Label: "S2", Text: "b"}}
+	ranked, err := c.SelectPassages(context.Background(), ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ranked) != 2 || ranked[0].Label != "S2" || ranked[0].Reason != "" {
+		t.Fatalf("ranked = %+v", ranked)
+	}
+}
+
+const okDraftJSON = `{"sentence_level":[{"text":"Short declarative sentences.","pieces":["P1"]}],"never_write":[{"text":"No filler.","pieces":["P2"]}]}`

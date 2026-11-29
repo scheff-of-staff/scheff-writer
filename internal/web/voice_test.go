@@ -779,3 +779,172 @@ func TestVoiceSaveRefusals(t *testing.T) {
 		}
 	}
 }
+
+// --- in-place updates (no page reloads) ------------------------------
+
+func noReload(t *testing.T, name string, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if strings.Contains(rec.Body.String(), "location.reload") {
+		t.Errorf("%s: response reloads the page", name)
+	}
+}
+
+// oob reports whether the response carries an out-of-band swap for id.
+func oob(body, id string) bool {
+	i := strings.Index(body, `id="`+id+`"`)
+	if i < 0 {
+		return false
+	}
+	start := strings.LastIndex(body[:i], "<")
+	end := strings.Index(body[i:], ">")
+	return start >= 0 && end >= 0 && strings.Contains(body[start:i+end], `hx-swap-oob="true"`)
+}
+
+func TestVoiceFlagSwapsOnlyThatPieceAndCounts(t *testing.T) {
+	e := newVoiceEnv(t)
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "One", Text: "Mail jo@example.org today."})
+	_, _ = e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "Other", Text: "Nothing private."})
+	rec := e.flag(id, "email", "jo@example.org", "keep")
+	noReload(t, "flag", rec)
+	body := rec.Body.String()
+	if !strings.Contains(body, `id="piece-`+id+`"`) || oob(body, "piece-"+id) {
+		t.Fatal("the flagged piece isn't the main (in-place) swap")
+	}
+	if strings.Contains(body, "Other") {
+		t.Fatal("other pieces were re-sent; their open/closed state would be lost")
+	}
+	for _, region := range []string{"voice-list-head", "draft-bar"} {
+		if !oob(body, region) {
+			t.Errorf("no out-of-band update for #%s", region)
+		}
+	}
+	if !strings.Contains(body, "2 of 2 pieces clear") {
+		t.Error("counts not refreshed")
+	}
+}
+
+func TestVoiceFlagErrorStaysNextToThePiece(t *testing.T) {
+	e := newVoiceEnv(t)
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "p", Text: "Mail jo@example.org."})
+	rec := e.flag(id, "email", "not-a-flag", "keep")
+	if !isErr(rec) || rec.Header().Get("HX-Retarget") != "#piece-"+id+" .piece-result" || rec.Header().Get("HX-Reswap") != "innerHTML" {
+		t.Fatalf("retarget = %q reswap = %q", rec.Header().Get("HX-Retarget"), rec.Header().Get("HX-Reswap"))
+	}
+}
+
+func TestVoiceAddRefreshesListInPlace(t *testing.T) {
+	e := newEnv(t)
+	rec := e.form("/api/voice/add", url.Values{"kind": {"project"}, "slug": {"my-piece"}})
+	noReload(t, "add", rec)
+	body := rec.Body.String()
+	for _, region := range []string{"voice-list-head", "pieces", "draft-bar", "choice-project", "choice-tone"} {
+		if !oob(body, region) {
+			t.Errorf("no out-of-band update for #%s", region)
+		}
+	}
+	if !strings.Contains(body, "My Piece") {
+		t.Fatal("new piece not in the refreshed list")
+	}
+	if strings.Contains(body, `<option value="my-piece">`) {
+		t.Fatal("gathered project still offered in the pick list")
+	}
+}
+
+func TestVoiceUploadRefreshesListInPlace(t *testing.T) {
+	e := newEnv(t)
+	rec := e.upload("essay.md", []byte("# Essay\n\nBody."))
+	noReload(t, "upload", rec)
+	if !oob(rec.Body.String(), "pieces") {
+		t.Fatal("no list update")
+	}
+}
+
+func TestVoiceRemoveRefreshesListInPlace(t *testing.T) {
+	e := newEnv(t)
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "Going away", Text: "x"})
+	rec := e.form("/api/voice/remove", url.Values{"id": {id}})
+	noReload(t, "remove", rec)
+	body := rec.Body.String()
+	if !oob(body, "pieces") || strings.Contains(body, "Going away") {
+		t.Fatal("list not refreshed without the removed piece")
+	}
+	if rec := e.form("/api/voice/remove", url.Values{"id": {"bad"}}); rec.Header().Get("HX-Retarget") == "" {
+		t.Fatal("remove error has nowhere to show")
+	}
+}
+
+func TestVoiceDraftFillsReviewInPlace(t *testing.T) {
+	m := &voiceModel{draft: okDraft, sel: okSelect}
+	e := newDraftEnv(t, m, "")
+	_, _ = e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "c", Text: longPiece})
+	rec := e.form("/api/voice/draft", url.Values{})
+	noReload(t, "draft", rec)
+	body := rec.Body.String()
+	if !oob(body, "review") || !strings.Contains(body, "Short declarative sentences.") {
+		t.Fatal("review not filled in place")
+	}
+	if !strings.Contains(body, "form-result ok") {
+		t.Fatal("no confirmation next to the button")
+	}
+}
+
+func TestVoiceSaveShowsSavedInPlace(t *testing.T) {
+	e, _ := draftedEnv(t)
+	rec := e.form("/api/voice/save", e.saveForm(nil))
+	noReload(t, "save", rec)
+	body := rec.Body.String()
+	if !oob(body, "review") || !strings.Contains(body, "Saved.") || strings.Contains(body, `hx-post="/api/voice/save"`) {
+		t.Fatal("review not replaced by a saved notice")
+	}
+	for _, region := range []string{"draft-bar", "choice-tone"} {
+		if !oob(body, region) {
+			t.Errorf("no out-of-band update for #%s", region)
+		}
+	}
+	bad := e.form("/api/voice/save", url.Values{"draft_created": {"x"}})
+	if bad.Header().Get("HX-Retarget") != "#review .save-result" {
+		t.Fatalf("save error retarget = %q", bad.Header().Get("HX-Retarget"))
+	}
+}
+
+// --- current voice ----------------------------------------------------
+
+func TestVoicePageShowsCurrentVoice(t *testing.T) {
+	e := newEnv(t)
+	ref := filepath.Join(e.root, "06_Reference")
+	_ = os.MkdirAll(filepath.Join(ref, "tone"), 0o755)
+	_ = os.WriteFile(filepath.Join(ref, "profile.md"), []byte("# Profile\n\n## Voice — sentence-level\n\n- Short <b>sentences</b>.\n\n## Voice — what I'd never write\n\n- Synergies.\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(ref, "tone", "rain.md"), []byte("---\nsource: x\n---\n\nRain doesn't make you slower."), 0o644)
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	for _, want := range []string{"What's my current voice?", `id="current-voice"`, "<dialog", "Short &lt;b&gt;sentences&lt;/b&gt;.", "- Synergies.", "rain.md", "Rain doesn&#39;t make you slower."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+}
+
+func TestVoicePageWithoutVoiceSaysSo(t *testing.T) {
+	e := newEnv(t)
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	if strings.Contains(body, "What's my current voice?") || !strings.Contains(body, "No voice saved yet") {
+		t.Fatal("empty state wrong")
+	}
+}
+
+func TestVoiceSaveRefreshesCurrentVoice(t *testing.T) {
+	e, _ := draftedEnv(t)
+	rec := e.form("/api/voice/save", e.saveForm(nil))
+	body := rec.Body.String()
+	if !oob(body, "current-voice") || !strings.Contains(body, "edited by me") {
+		t.Fatal("current voice not refreshed after saving")
+	}
+}
+
+func TestDraftBarStatusHasItsOwnRow(t *testing.T) {
+	e := newEnv(t)
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	i := strings.Index(body, `id="draft-bar"`)
+	if i < 0 || !strings.Contains(body[i:], `class="bar-status"`) {
+		t.Fatal("draft bar has no separate status row")
+	}
+}

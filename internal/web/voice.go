@@ -39,6 +39,8 @@ type voiceCandidateView struct {
 	Clear   bool
 }
 
+type toneSampleView struct{ Name, Text string }
+
 type flagView struct {
 	Kind, Label, Match string
 	Before, After      string
@@ -55,11 +57,21 @@ var flagLabels = map[voiceflag.Kind]string{
 const flagContext = 60 // bytes of text shown either side of a hit
 
 func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
-	cands, err := s.cfg.Store.Candidates()
+	data, err := s.voiceData()
 	if err != nil {
 		log.Printf("voice: candidates: %v", err)
 		http.Error(w, "could not list gathered pieces", http.StatusInternalServerError)
 		return
+	}
+	s.render(w, "voice.html", data)
+}
+
+// voiceData is everything the voice page shows. The full page and each
+// in-place update render from it, so they never disagree.
+func (s *server) voiceData() (map[string]any, error) {
+	cands, err := s.cfg.Store.Candidates()
+	if err != nil {
+		return nil, err
 	}
 	gathered := map[string]bool{}
 	views := make([]voiceCandidateView, 0, len(cands))
@@ -113,7 +125,22 @@ func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("voice: profile hash: %v", err)
 	}
-	s.render(w, "voice.html", map[string]any{
+	// The samples Transform and chat send today, for "What's my current
+	// voice?" (the same newest-first order and count they use).
+	var currentSamples []toneSampleView
+	for i, n := range toneNames {
+		if i == toneSampleLimit {
+			break
+		}
+		text, err := s.cfg.Store.ToneSample(n)
+		if err != nil {
+			continue
+		}
+		currentSamples = append(currentSamples, toneSampleView{Name: n, Text: text})
+	}
+	return map[string]any{
+		"CurrentSamples":  currentSamples,
+		"HasVoice":        curSentence != "" || curNever != "" || len(currentSamples) > 0,
 		"Draft":           s.draftForPage(cands),
 		"CurrentSentence": curSentence,
 		"CurrentNever":    curNever,
@@ -132,8 +159,60 @@ func (s *server) handleVoicePage(w http.ResponseWriter, r *http.Request) {
 		"MaxPieceKB":      store.MaxCandidateText / 1024,
 		"MaxUploadMB":     maxVoiceFile >> 20,
 		"ProjectsTotal":   len(projects),
-	})
+	}, nil
 }
+
+// Regions of the voice page that an action can update in place (see
+// the {{define}} blocks in voice.html). Each is sent as an htmx
+// out-of-band swap, so nothing reloads the page.
+var (
+	regionsAfterListChange = []string{"voice-list-head", "voice-pieces", "voice-draftbar", "voice-review", "voice-choice-project", "voice-choice-tone"}
+	regionsAfterFlag       = []string{"voice-list-head", "voice-draftbar", "voice-review"}
+	regionsAfterDraft      = []string{"voice-review"}
+	regionsAfterSave       = []string{"voice-review", "voice-draftbar", "voice-choice-tone", "voice-current"}
+)
+
+// writeRegions appends the named regions as out-of-band swaps.
+func (s *server) writeRegions(w http.ResponseWriter, data map[string]any, names ...string) {
+	data["OOB"] = true
+	for _, n := range names {
+		if err := s.tpl.ExecuteTemplate(w, n, data); err != nil {
+			log.Printf("voice: render %s: %v", n, err)
+		}
+	}
+	data["OOB"] = false
+}
+
+// voiceUpdate answers an action: an optional confirmation for the
+// element the request targets, then the regions it changed.
+func (s *server) voiceUpdate(w http.ResponseWriter, okHTML string, extra map[string]any, regions ...string) {
+	data, err := s.voiceData()
+	if err != nil {
+		log.Printf("voice: update: %v", err)
+		fragmentErr(w, "Saved, but the page couldn't refresh. Reload it.")
+		return
+	}
+	for k, v := range extra {
+		data[k] = v
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if okHTML != "" {
+		fragmentOK(w, okHTML, 0)
+	}
+	s.writeRegions(w, data, regions...)
+}
+
+// voiceErrAt shows an error at selector instead of the request's own
+// target (used where the target is a whole piece or nothing).
+func voiceErrAt(w http.ResponseWriter, selector, msg string) {
+	w.Header().Set("HX-Retarget", selector)
+	w.Header().Set("HX-Reswap", "innerHTML")
+	fragmentErr(w, msg)
+}
+
+func pieceResult(id string) string { return "#piece-" + id + " .piece-result" }
+
+const listResult = "#voice-list-head .list-result"
 
 func (s *server) handleVoiceAdd(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxVoiceForm)
@@ -317,26 +396,26 @@ func (s *server) addCandidate(w http.ResponseWriter, nc store.NewCandidate) {
 	}
 	// Metadata only: never the text, title or link.
 	log.Printf("voice: gathered %s origin=%s bytes=%d", id, nc.Origin, len(nc.Text))
-	fragmentOK(w, "Gathered <strong>"+template.HTMLEscapeString(strings.Join(strings.Fields(nc.Title), " "))+"</strong>.", 1)
+	s.voiceUpdate(w, "Gathered <strong>"+template.HTMLEscapeString(strings.Join(strings.Fields(nc.Title), " "))+"</strong>.", nil, regionsAfterListChange...)
 }
 
 func (s *server) handleVoiceRemove(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		fragmentErr(w, "Couldn't read the form.")
+		voiceErrAt(w, listResult, "Couldn't read the form.")
 		return
 	}
 	id := r.PostFormValue("id")
 	if !store.CandidateIDRe.MatchString(id) {
-		fragmentErr(w, "Unknown piece.")
+		voiceErrAt(w, listResult, "Unknown piece.")
 		return
 	}
 	if err := s.cfg.Store.RemoveCandidate(id); err != nil {
 		log.Printf("voice: remove %s: %v", id, err)
-		fragmentErr(w, "Removing the piece failed.")
+		voiceErrAt(w, pieceResult(id), "Removing the piece failed.")
 		return
 	}
 	log.Printf("voice: removed %s", id)
-	fragmentOK(w, "Removed.", 1)
+	s.voiceUpdate(w, "", nil, regionsAfterListChange...)
 }
 
 // candidateFlags scans a piece and splits the hits into the distinct
@@ -406,17 +485,21 @@ func contextAround(text string, start, end int) (string, string) {
 func (s *server) handleVoiceFlag(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
 	if err := r.ParseForm(); err != nil {
-		fragmentErr(w, "Couldn't read the form.")
+		voiceErrAt(w, listResult, "Couldn't read the form.")
 		return
 	}
 	id, kind, match, action := r.PostFormValue("id"), r.PostFormValue("kind"), r.PostFormValue("match"), r.PostFormValue("action")
-	if !store.CandidateIDRe.MatchString(id) || !voiceflag.ValidKind(kind) || (action != "keep" && action != "redact") {
-		fragmentErr(w, "Unknown piece or flag.")
+	if !store.CandidateIDRe.MatchString(id) {
+		voiceErrAt(w, listResult, "Unknown piece.")
+		return
+	}
+	if !voiceflag.ValidKind(kind) || (action != "keep" && action != "redact") {
+		voiceErrAt(w, pieceResult(id), "Unknown flag.")
 		return
 	}
 	c, err := s.cfg.Store.Candidate(id)
 	if err != nil {
-		fragmentErr(w, "That piece is gone. Reload the page.")
+		voiceErrAt(w, listResult, "That piece is gone. Reload the page.")
 		return
 	}
 	want := voiceflag.Flag{Kind: voiceflag.Kind(kind), Match: match}.Key()
@@ -428,7 +511,7 @@ func (s *server) handleVoiceFlag(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !found {
-		fragmentErr(w, "That flag is no longer in the piece. Reload the page.")
+		voiceErrAt(w, pieceResult(id), "That flag is no longer in the piece.")
 		return
 	}
 	if action == "keep" {
@@ -439,18 +522,34 @@ func (s *server) handleVoiceFlag(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var ce store.CandidateError
 		if errors.As(err, &ce) {
-			fragmentErr(w, ce.Error())
+			voiceErrAt(w, pieceResult(id), ce.Error())
 			return
 		}
 		log.Printf("voice: flag %s %s: %v", id, action, err)
-		fragmentErr(w, "Saving the decision failed.")
+		voiceErrAt(w, pieceResult(id), "Saving the decision failed.")
 		return
 	}
 	// Metadata only: never the flagged value.
 	log.Printf("voice: flag %s kind=%s action=%s", id, kind, action)
-	if action == "keep" {
-		fragmentOK(w, "Kept.", 1)
-	} else {
-		fragmentOK(w, "Redacted.", 1)
+	s.voicePieceUpdate(w, id, regionsAfterFlag...)
+}
+
+// voicePieceUpdate re-renders one piece in place (the request's own
+// target) plus the regions its change affects.
+func (s *server) voicePieceUpdate(w http.ResponseWriter, id string, regions ...string) {
+	data, err := s.voiceData()
+	if err != nil {
+		log.Printf("voice: update: %v", err)
+		voiceErrAt(w, pieceResult(id), "Saved, but the page couldn't refresh. Reload it.")
+		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	for _, v := range data["Candidates"].([]voiceCandidateView) {
+		if v.ID == id {
+			if err := s.tpl.ExecuteTemplate(w, "voice-piece", v); err != nil {
+				log.Printf("voice: render piece: %v", err)
+			}
+		}
+	}
+	s.writeRegions(w, data, regions...)
 }

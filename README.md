@@ -115,7 +115,9 @@ voice** page (`/voice`) builds them from your own writing in four steps:
    step fails.
 
 Nothing is sent to a model before step 3, and nothing in the reference
-folder changes before step 4. Design:
+folder changes before step 4. Every action updates the page in place.
+**What's my current voice?** at the top shows what Transform and chat
+send today: the two voice sections and the samples. Design:
 [docs/voice-builder.md](docs/voice-builder.md).
 
 ## Security
