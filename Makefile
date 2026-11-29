@@ -1,4 +1,4 @@
-VERSION ?= 0.4.0
+VERSION ?= 0.4.1
 IMAGE   ?= ghcr.io/scheff-of-staff/scheff-writer
 
 .PHONY: build test vet check run image release ship clean pii-scan
