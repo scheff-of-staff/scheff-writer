@@ -52,6 +52,9 @@ type DraftVoiceRequest struct {
 	// The current sections from profile.md, so the draft refines rather
 	// than replaces. Empty when there's no profile or only the template.
 	CurrentSentence, CurrentNever string
+	// OwnWords is the author's own description of their voice and values
+	// ("in my own words"). Authoritative: bullets must not contradict it.
+	OwnWords string
 }
 
 // VoiceBullet is one drafted point and the pieces that support it.
@@ -76,7 +79,7 @@ Produce two lists of short, specific bullets:
 - "sentence_level": how their sentences sound: length and rhythm, how they handle asides, register, humour, vocabulary they lean on, how they open and close. At most 10.
 - "never_write": words, constructions and habits that would feel wrong in their voice. At most 6.
 
-Be concrete ("Short declarative sentences; an em-dash for the aside, not parentheses") rather than generic ("clear and engaging"). Every bullet must be supported by the samples: list the labels (P1, P2, …) of the pieces that show it. If CURRENT SECTIONS are given, keep what the samples support, sharpen it, and drop what they contradict.
+Be concrete ("Short declarative sentences; an em-dash for the aside, not parentheses") rather than generic ("clear and engaging"). If THE AUTHOR'S OWN WORDS are given, they are the author's own description of their voice and values: never contradict them, and don't repeat them (they are kept separately); describe what the samples show around them. Every bullet must be supported by the samples: list the labels (P1, P2, …) of the pieces that show it. If CURRENT SECTIONS are given, keep what the samples support, sharpen it, and drop what they contradict.
 
 Reply with JSON only:
 {"sentence_level":[{"text":"…","pieces":["P1"]}],"never_write":[{"text":"…","pieces":["P2"]}]}`
@@ -100,6 +103,9 @@ func (c *Client) DraftVoice(ctx context.Context, req DraftVoiceRequest) (*VoiceD
 	}
 	labels := map[string]bool{}
 	var b strings.Builder
+	if req.OwnWords != "" {
+		b.WriteString("=== THE AUTHOR'S OWN WORDS (authoritative) ===\n" + req.OwnWords + "\n\n")
+	}
 	if req.CurrentSentence != "" || req.CurrentNever != "" {
 		b.WriteString("=== CURRENT SECTIONS ===\nVoice — sentence-level:\n" + req.CurrentSentence +
 			"\n\nVoice — what I'd never write:\n" + req.CurrentNever + "\n\n")

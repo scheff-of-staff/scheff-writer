@@ -125,6 +125,10 @@ func (s *server) voiceData() (map[string]any, error) {
 	if err != nil {
 		log.Printf("voice: profile hash: %v", err)
 	}
+	ownWords, err := s.cfg.Store.VoiceOwnWords()
+	if err != nil {
+		log.Printf("voice: own words: %v", err)
+	}
 	// The samples Transform and chat send today, for "What's my current
 	// voice?" (the same newest-first order and count they use).
 	var currentSamples []toneSampleView
@@ -140,7 +144,8 @@ func (s *server) voiceData() (map[string]any, error) {
 	}
 	return map[string]any{
 		"CurrentSamples":  currentSamples,
-		"HasVoice":        curSentence != "" || curNever != "" || len(currentSamples) > 0,
+		"HasVoice":        ownWords != "" || curSentence != "" || curNever != "" || len(currentSamples) > 0,
+		"OwnWords":        ownWords,
 		"Draft":           s.draftForPage(cands),
 		"CurrentSentence": curSentence,
 		"CurrentNever":    curNever,
@@ -169,7 +174,8 @@ var (
 	regionsAfterListChange = []string{"voice-list-head", "voice-pieces", "voice-draftbar", "voice-review", "voice-choice-project", "voice-choice-tone"}
 	regionsAfterFlag       = []string{"voice-list-head", "voice-draftbar", "voice-review"}
 	regionsAfterDraft      = []string{"voice-review"}
-	regionsAfterSave       = []string{"voice-review", "voice-draftbar", "voice-choice-tone", "voice-current"}
+	regionsAfterSave       = []string{"voice-review", "voice-draftbar", "voice-choice-tone", "voice-current", "voice-own-words"}
+	regionsAfterOwnWords   = []string{"voice-own-words", "voice-current", "voice-review"}
 )
 
 // writeRegions appends the named regions as out-of-band swaps.
@@ -552,4 +558,28 @@ func (s *server) voicePieceUpdate(w http.ResponseWriter, id string, regions ...s
 		}
 	}
 	s.writeRegions(w, data, regions...)
+}
+
+// handleVoiceOwnWords saves the "in my own words" section of profile.md:
+// the author's own text, no model involved. Refused if the profile
+// changed since the page loaded.
+func (s *server) handleVoiceOwnWords(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, store.MaxVoiceSection+16*1024)
+	if err := r.ParseForm(); err != nil {
+		fragmentErr(w, "That's longer than 4 KB.")
+		return
+	}
+	err := s.cfg.Store.SaveOwnWords(r.PostFormValue("profile_hash"), r.PostFormValue("own_words"))
+	if err != nil {
+		var ce store.CandidateError
+		if errors.As(err, &ce) {
+			fragmentErr(w, ce.Error())
+			return
+		}
+		log.Printf("voice: own words: %v", err)
+		fragmentErr(w, "Saving failed. Nothing was changed.")
+		return
+	}
+	log.Printf("voice: own words saved bytes=%d", len(strings.TrimSpace(r.PostFormValue("own_words"))))
+	s.voiceUpdate(w, "", map[string]any{"OwnWordsSaved": true}, regionsAfterOwnWords...)
 }

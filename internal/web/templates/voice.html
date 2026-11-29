@@ -139,6 +139,17 @@
         .slot { display: contents; }
 
         .current-voice { margin: 0 0 var(--space-6); }
+        .own-words {
+            display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-8);
+            background: var(--color-card-bg); border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+            padding: var(--space-4); box-shadow: var(--shadow-card);
+        }
+        .own-words .note { font-size: 0.85rem; color: var(--color-text-muted); margin: 0; }
+        .own-words textarea {
+            font-family: var(--font-display); font-size: 1rem; line-height: 1.5; width: 100%; box-sizing: border-box;
+            padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); resize: vertical;
+        }
+        .own-words textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
         button.ghost {
             font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
             padding: var(--space-2) var(--space-4); border-radius: var(--radius-full);
@@ -235,6 +246,7 @@
             <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Then draft: a model describes your voice from the clear pieces and picks the passages that sound most like you. You review and edit it before anything is saved. Nothing changes your profile or samples until you review and save.</p>
         </section>
         {{template "voice-current" .}}
+        {{template "voice-own-words" .}}
 
         <ol class="steps" aria-label="Voice builder steps">
             <li class="now" aria-current="step">1 · Gather</li>
@@ -454,7 +466,9 @@
                 <h2 id="cv-title">Your current voice</h2>
                 <form method="dialog"><button class="close" aria-label="Close">×</button></form>
             </div>
-            <p class="note">What Transform and chat send with every request: the two Voice sections of <code>profile.md</code> and the samples in <code>tone/</code>.</p>
+            <p class="note">What Transform and chat send with every request: the Voice sections of <code>profile.md</code> and the samples in <code>tone/</code>.</p>
+            <h3>In my own words</h3>
+            {{if .OwnWords}}<pre class="current">{{.OwnWords}}</pre>{{else}}<p class="none">Nothing yet.</p>{{end}}
             <h3>Voice — sentence-level</h3>
             {{if .CurrentSentence}}<pre class="current">{{.CurrentSentence}}</pre>{{else}}<p class="none">Nothing yet.</p>{{end}}
             <h3>Voice — what I'd never write</h3>
@@ -470,3 +484,11 @@
         <p class="note no-voice">No voice saved yet. Gather your writing below and draft one, or fill in <code>profile.md</code> and <code>tone/</code> by hand.</p>
 {{end}}
 </div>{{end}}
+
+{{define "voice-own-words"}}<form id="own-words" class="own-words"{{if .OOB}} hx-swap-oob="true"{{end}} hx-post="/api/voice/own-words" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+            <input type="hidden" name="profile_hash" value="{{.ProfileHash}}">
+            <label for="own-words-text"><strong>In my own words</strong></label>
+            <p class="note">Describe your voice and values yourself: what you'd never write, what you try to do. It's saved in your profile, sent with every Transform and chat, and the draft below never contradicts it.</p>
+            <textarea id="own-words-text" name="own_words" rows="4" maxlength="4096" placeholder="I'd never write demeaning content. I try to be respectful. I try to balance genders. I wouldn't write NSFW content.">{{.OwnWords}}</textarea>
+            <div class="row"><button class="go" type="submit">Save</button><span class="busy">saving…</span><span class="result" role="status">{{if .OwnWordsSaved}}<span class="form-result ok">Saved to your profile.</span>{{end}}</span></div>
+        </form>{{end}}

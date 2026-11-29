@@ -101,6 +101,9 @@ func (s *server) handleVoiceDraft(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("voice: draft: profile: %v", err)
 	}
+	if req.OwnWords, err = s.cfg.Store.VoiceOwnWords(); err != nil {
+		log.Printf("voice: draft: own words: %v", err)
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), draftTimeout)
 	defer cancel()
