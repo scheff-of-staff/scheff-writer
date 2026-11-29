@@ -292,9 +292,13 @@ to a server.
 
 **Published images.** `ghcr.io/scheff-of-staff/scheff-writer` has amd64 and arm64
 builds of each release, so a server can pull instead of `make ship`.
-Maintainers publish with `make release VERSION=x.y.z` after
-`docker login ghcr.io` (a token with `write:packages`); it tags the
-version and `latest`.
+Releases come from GitHub Actions
+([`release.yml`](.github/workflows/release.yml)): bump `VERSION` in the
+Makefile through a pull request, then push a matching tag
+(`git tag vX.Y.Z && git push origin vX.Y.Z`). The workflow runs the
+checks, refuses a tag that doesn't match the Makefile, and pushes the
+version and `latest` for amd64 and arm64. `make release` still
+publishes by hand after `docker login ghcr.io`.
 
 One third-party dependency: [goldmark](https://github.com/yuin/goldmark)
 (MIT), pinned, for Markdown rendering with raw HTML disabled.
