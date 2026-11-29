@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -114,15 +115,15 @@ func (c *Client) DraftVoice(ctx context.Context, req DraftVoiceRequest) (*VoiceD
 		return nil, err
 	}
 	var raw struct {
-		SentenceLevel []any `json:"sentence_level"`
-		NeverWrite    []any `json:"never_write"`
+		SentenceLevel any `json:"sentence_level"`
+		NeverWrite    any `json:"never_write"`
 	}
 	if err := decodeReply(rep, &raw); err != nil {
 		return nil, err
 	}
 	d := &VoiceDraft{
-		SentenceLevel: cleanBullets(raw.SentenceLevel, labels, maxSentenceBullets),
-		NeverWrite:    cleanBullets(raw.NeverWrite, labels, maxNeverBullets),
+		SentenceLevel: cleanBullets(asList(raw.SentenceLevel, splitLines), labels, maxSentenceBullets),
+		NeverWrite:    cleanBullets(asList(raw.NeverWrite, splitLines), labels, maxNeverBullets),
 		Model:         c.Model,
 		InputTokens:   rep.Usage.PromptTokens, OutputTokens: rep.Usage.CompletionTokens,
 		Elapsed: rep.Elapsed,
@@ -142,6 +143,49 @@ func (c *Client) DraftVoice(ctx context.Context, req DraftVoiceRequest) (*VoiceD
 		}
 	}
 	return d, nil
+}
+
+var (
+	listMarker = regexp.MustCompile(`^\s*(?:[-*+•]|\d{1,2}[.)])\s+`)
+	idSep      = regexp.MustCompile(`[\s,;]+`)
+)
+
+// asList normalises a field the model may return as a JSON list or as
+// one string (a Markdown list, or IDs separated by commas or spaces).
+func asList(v any, split func(string) []string) []any {
+	switch t := v.(type) {
+	case []any:
+		return t
+	case string:
+		var out []any
+		for _, part := range split(t) {
+			out = append(out, part)
+		}
+		return out
+	}
+	return nil
+}
+
+// splitLines turns a Markdown list (or plain lines) into items.
+func splitLines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(listMarker.ReplaceAllString(line, ""))
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func splitIDs(s string) []string {
+	var out []string
+	for _, id := range idSep.Split(s, -1) {
+		if id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // cleanBullets accepts each bullet as {"text": …, "pieces": […]} or as
@@ -228,14 +272,14 @@ func (c *Client) SelectPassages(ctx context.Context, passages []PassageRef) ([]R
 		return nil, err
 	}
 	var raw struct {
-		Ranked []any `json:"ranked"`
+		Ranked any `json:"ranked"`
 	}
 	if err := decodeReply(rep, &raw); err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
 	var out []RankedPassage
-	for _, item := range raw.Ranked {
+	for _, item := range asList(raw.Ranked, splitIDs) {
 		var idVal, reasonVal any
 		switch v := item.(type) {
 		case string:

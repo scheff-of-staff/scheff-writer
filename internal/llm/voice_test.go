@@ -205,7 +205,9 @@ func TestDraftVoiceTruncatedReplyIsReportedAsSuch(t *testing.T) {
 }
 
 func TestDraftVoiceParseErrorDescribesShapeWithoutContent(t *testing.T) {
-	c, _ := extractServer(t, `{"sentence_level": "SECRET-LOOKING TEXT", "never_write": 42}`)
+	// A single string is a valid section (TestDraftVoiceAcceptsASectionAsOneString),
+	// so use a reply that's still broken: unterminated JSON.
+	c, _ := extractServer(t, `{"sentence_level": "SECRET-LOOKING TEXT", "never_write": [`)
 	_, err := c.DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces})
 	if err == nil {
 		t.Fatal("no error")
@@ -228,3 +230,33 @@ func TestSelectPassagesAcceptsPlainIDs(t *testing.T) {
 }
 
 const okDraftJSON = `{"sentence_level":[{"text":"Short declarative sentences.","pieces":["P1"]}],"never_write":[{"text":"No filler.","pieces":["P2"]}]}`
+
+func TestDraftVoiceAcceptsASectionAsOneString(t *testing.T) {
+	c, _ := extractServer(t, `{"sentence_level":"- Short declarative sentences.\n- Dry humour, carried by the facts.\n\n* Opens with the point.","never_write":"1. Hedge stacks\n2) Synergies"}`)
+	d, err := c.DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, b := range d.SentenceLevel {
+		got = append(got, b.Text)
+	}
+	if strings.Join(got, "|") != "Short declarative sentences.|Dry humour, carried by the facts.|Opens with the point." {
+		t.Fatalf("sentence level = %q", got)
+	}
+	if len(d.NeverWrite) != 2 || d.NeverWrite[0].Text != "Hedge stacks" || d.NeverWrite[1].Text != "Synergies" {
+		t.Fatalf("never write = %+v", d.NeverWrite)
+	}
+}
+
+func TestSelectPassagesAcceptsOneStringOfIDs(t *testing.T) {
+	c, _ := extractServer(t, `{"ranked":"S2, S1\nS3"}`)
+	ps := []PassageRef{{Label: "S1", Text: "a"}, {Label: "S2", Text: "b"}, {Label: "S3", Text: "c"}}
+	ranked, err := c.SelectPassages(context.Background(), ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ranked) != 3 || ranked[0].Label != "S2" || ranked[2].Label != "S3" {
+		t.Fatalf("ranked = %+v", ranked)
+	}
+}
