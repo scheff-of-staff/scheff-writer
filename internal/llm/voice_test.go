@@ -260,3 +260,23 @@ func TestSelectPassagesAcceptsOneStringOfIDs(t *testing.T) {
 		t.Fatalf("ranked = %+v", ranked)
 	}
 }
+
+func TestDraftVoiceSendsOwnWordsAsAuthoritative(t *testing.T) {
+	c, got := extractServer(t, okDraftJSON)
+	_, err := c.DraftVoice(context.Background(), DraftVoiceRequest{Pieces: pieces, OwnWords: "I try to balance genders."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := (*got)["messages"].([]any)
+	sys := msgs[0].(map[string]any)["content"].(string)
+	user := msgs[1].(map[string]any)["content"].(string)
+	if !strings.Contains(user, "=== THE AUTHOR'S OWN WORDS") || !strings.Contains(user, "I try to balance genders.") {
+		t.Fatal("own words not sent")
+	}
+	if strings.Index(user, "OWN WORDS") > strings.Index(user, "=== SAMPLES") {
+		t.Fatal("own words should come before the samples")
+	}
+	if !strings.Contains(sys, "OWN WORDS") || !strings.Contains(sys, "contradict") {
+		t.Fatal("system prompt doesn't explain the own words")
+	}
+}

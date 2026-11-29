@@ -117,7 +117,18 @@ voice** page (`/voice`) builds them from your own writing in four steps:
 Nothing is sent to a model before step 3, and nothing in the reference
 folder changes before step 4. Every action updates the page in place.
 **What's my current voice?** at the top shows what Transform and chat
-send today: the two voice sections and the samples. Design:
+send today: the voice sections and the samples.
+
+**In my own words** (top of the same page) is a free-text section you
+write yourself: what you'd never write, what you try to do ("I try to
+balance genders", "no NSFW content"). It's saved as
+`## Voice — in my own words` in `profile.md` (placed before the other
+voice sections so it stays within the 4 KB that's sent), sent with every
+Transform and chat, and given to the draft step as authoritative: drafted
+bullets never contradict it. It needs no draft and no model. Same
+protections as Save: no headings, 4 KB at most, refused if `profile.md`
+changed since the page loaded. Enforced content limits (checked in code,
+not only asked for in the prompt) are planned separately. Design:
 [docs/voice-builder.md](docs/voice-builder.md).
 
 ## Security

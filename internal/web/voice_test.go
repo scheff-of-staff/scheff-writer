@@ -71,6 +71,7 @@ func TestVoiceRoutesRefuseAPIToken(t *testing.T) {
 		{"POST", "/api/voice/flag"},
 		{"POST", "/api/voice/draft"},
 		{"POST", "/api/voice/save"},
+		{"POST", "/api/voice/own-words"},
 	} {
 		req := httptest.NewRequest(rt.method, rt.path, strings.NewReader("kind=paste&text=x"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -946,5 +947,61 @@ func TestDraftBarStatusHasItsOwnRow(t *testing.T) {
 	i := strings.Index(body, `id="draft-bar"`)
 	if i < 0 || !strings.Contains(body[i:], `class="bar-status"`) {
 		t.Fatal("draft bar has no separate status row")
+	}
+}
+
+// --- in my own words --------------------------------------------------
+
+func TestOwnWordsCardAndSave(t *testing.T) {
+	e := newEnv(t)
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	if !strings.Contains(body, `id="own-words"`) || !strings.Contains(body, `name="own_words"`) {
+		t.Fatal("no own-words card")
+	}
+	h, _ := e.st.ProfileHash()
+	rec := e.form("/api/voice/own-words", url.Values{"profile_hash": {h}, "own_words": {"I try to be respectful."}})
+	if isErr(rec) {
+		t.Fatalf("error: %s", rec.Body)
+	}
+	noReload(t, "own words", rec)
+	out := rec.Body.String()
+	for _, region := range []string{"own-words", "current-voice", "review"} {
+		if !oob(out, region) {
+			t.Errorf("no out-of-band update for #%s", region)
+		}
+	}
+	if w, _ := e.st.VoiceOwnWords(); w != "I try to be respectful." {
+		t.Fatalf("saved = %q", w)
+	}
+	page := e.do("GET", "/voice", nil, "").Body.String()
+	if !strings.Contains(page, "What's my current voice?") || strings.Count(page, "I try to be respectful.") < 2 {
+		t.Fatal("own words not shown in the card and the current-voice dialog")
+	}
+}
+
+func TestOwnWordsRefusesStaleProfile(t *testing.T) {
+	e := newEnv(t)
+	h, _ := e.st.ProfileHash()
+	ref := filepath.Join(e.root, "06_Reference")
+	_ = os.MkdirAll(ref, 0o755)
+	_ = os.WriteFile(filepath.Join(ref, "profile.md"), []byte("# Profile\n"), 0o644)
+	rec := e.form("/api/voice/own-words", url.Values{"profile_hash": {h}, "own_words": {"x"}})
+	if !isErr(rec) || !strings.Contains(rec.Body.String(), "changed") {
+		t.Fatalf("body = %s", rec.Body)
+	}
+	if rec := e.form("/api/voice/own-words", url.Values{"profile_hash": {h}, "own_words": {"## Takeover"}}); !isErr(rec) {
+		t.Fatal("heading accepted")
+	}
+}
+
+func TestDraftSendsOwnWords(t *testing.T) {
+	m := &voiceModel{draft: okDraft, sel: okSelect}
+	e := newDraftEnv(t, m, "")
+	h, _ := e.st.ProfileHash()
+	_ = e.st.SaveOwnWords(h, "I try to balance genders.")
+	_, _ = e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "c", Text: longPiece})
+	_ = e.form("/api/voice/draft", url.Values{})
+	if len(m.users) == 0 || !strings.Contains(m.users[0], "I try to balance genders.") {
+		t.Fatal("own words not sent to the draft call")
 	}
 }
