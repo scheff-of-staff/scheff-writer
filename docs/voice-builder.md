@@ -1,7 +1,7 @@
 # Voice builder (design)
 
-Status: **accepted**, building. V1a (gather), V1b (flag) and V1c
-(draft and select) are built; V1d (review and save) is next. Discuss changes on the pull request
+Status: **built** (V1a gather, V1b flag, V1c draft and select, V1d
+review and save). The optional model check for names is deferred. Discuss changes on the pull request
 that adds this file.
 
 ## Why
@@ -157,7 +157,12 @@ The review page shows:
 
 Writes are atomic per file, and the save checks that `profile.md`
 hasn't changed since the review page loaded (a stale save is refused,
-not merged).
+not merged). It's also refused when the draft is out of date or was
+redrafted after the page loaded. Sample text comes from the saved
+draft on the server, never from the form; the edited sections may not
+contain headings or `---` lines and are capped at 4 KB each. If any
+step fails, the earlier ones are undone. After a save the draft is
+cleared; the gathered pieces stay for the next run.
 
 ## Security
 

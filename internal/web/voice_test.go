@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
@@ -69,6 +70,7 @@ func TestVoiceRoutesRefuseAPIToken(t *testing.T) {
 		{"POST", "/api/voice/remove"},
 		{"POST", "/api/voice/flag"},
 		{"POST", "/api/voice/draft"},
+		{"POST", "/api/voice/save"},
 	} {
 		req := httptest.NewRequest(rt.method, rt.path, strings.NewReader("kind=paste&text=x"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -631,5 +633,149 @@ func TestVoicePageShowsDraftAndStaleness(t *testing.T) {
 	_ = e.st.RemoveCandidate(id)
 	if body := e.do("GET", "/voice", nil, "").Body.String(); !strings.Contains(body, "out of date") {
 		t.Fatal("stale draft not marked")
+	}
+}
+
+// --- V1d: review and save -------------------------------------------
+
+// draftedEnv returns an env with one clear piece and a fresh draft.
+func draftedEnv(t *testing.T) (*env, string) {
+	t.Helper()
+	m := &voiceModel{draft: okDraft, sel: okSelect}
+	e := newDraftEnv(t, m, "voice-model")
+	id, _ := e.st.AddCandidate(store.NewCandidate{Origin: "paste", Title: "Clear one", Text: longPiece})
+	if rec := e.form("/api/voice/draft", url.Values{}); isErr(rec) {
+		t.Fatalf("draft: %s", rec.Body)
+	}
+	return e, id
+}
+
+func (e *env) saveForm(extra url.Values) url.Values {
+	e.t.Helper()
+	d, _ := e.st.VoiceDraft()
+	h, _ := e.st.ProfileHash()
+	v := url.Values{
+		"draft_created": {d.Created.Format(time.RFC3339Nano)},
+		"profile_hash":  {h},
+		"sentence":      {"- Short declarative sentences, edited by me."},
+		"never":         {"- No corporate filler."},
+		"sample":        {"0"},
+	}
+	for k, vals := range extra {
+		v[k] = vals
+	}
+	return v
+}
+
+func TestVoiceReviewPageShowsCurrentProposedAndArchive(t *testing.T) {
+	e, _ := draftedEnv(t)
+	ref := filepath.Join(e.root, "06_Reference")
+	_ = os.MkdirAll(filepath.Join(ref, "tone"), 0o755)
+	_ = os.WriteFile(filepath.Join(ref, "profile.md"), []byte("# Profile\n\n## Voice — sentence-level\n\n- The current bullet.\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(ref, "tone", "an-old-sample.md"), []byte("Old."), 0o644)
+	body := e.do("GET", "/voice", nil, "").Body.String()
+	for _, want := range []string{
+		"- The current bullet.",                             // current section
+		`name="sentence"`, "- Short declarative sentences.", // proposed, editable
+		`name="sample" value="0"`, // sample checkbox
+		"an-old-sample.md",        // will be archived
+		`name="profile_hash"`, `name="draft_created"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("review page missing %q", want)
+		}
+	}
+}
+
+func TestVoiceSaveWritesProfileAndSamples(t *testing.T) {
+	e, _ := draftedEnv(t)
+	rec := e.form("/api/voice/save", e.saveForm(nil))
+	if isErr(rec) {
+		t.Fatalf("error: %s", rec.Body)
+	}
+	sent, never, _ := e.st.VoiceSections()
+	if sent != "- Short declarative sentences, edited by me." || never != "- No corporate filler." {
+		t.Fatalf("sections = %q / %q", sent, never)
+	}
+	samples, _ := e.st.ToneSamples(8)
+	if len(samples) != 1 || !strings.Contains(longPiece, samples[0]) {
+		t.Fatalf("samples = %q", samples)
+	}
+	if d, _ := e.st.VoiceDraft(); d != nil {
+		t.Fatal("draft not cleared after saving")
+	}
+	if list, _ := e.st.Candidates(); len(list) != 1 {
+		t.Fatal("gathered pieces should stay for next time")
+	}
+}
+
+func TestVoiceSaveSampleTextComesFromDraftNotForm(t *testing.T) {
+	e, _ := draftedEnv(t)
+	rec := e.form("/api/voice/save", e.saveForm(url.Values{"sample_text": {"INJECTED"}, "sample": {"0", "7", "-1", "x"}}))
+	if isErr(rec) {
+		t.Fatalf("error: %s", rec.Body)
+	}
+	samples, _ := e.st.ToneSamples(8)
+	if len(samples) != 1 || strings.Contains(samples[0], "INJECTED") {
+		t.Fatalf("samples = %q", samples)
+	}
+}
+
+func TestVoiceSaveWithNoSamplesTicked(t *testing.T) {
+	e, _ := draftedEnv(t)
+	ref := filepath.Join(e.root, "06_Reference", "tone")
+	_ = os.MkdirAll(ref, 0o755)
+	_ = os.WriteFile(filepath.Join(ref, "keep.md"), []byte("Keep."), 0o644)
+	v := e.saveForm(nil)
+	v.Del("sample")
+	if rec := e.form("/api/voice/save", v); isErr(rec) {
+		t.Fatalf("error: %s", rec.Body)
+	}
+	if names, _ := e.st.ToneFileNames(); len(names) != 1 || names[0] != "keep.md" {
+		t.Fatalf("samples changed: %v", names)
+	}
+}
+
+func TestVoiceSaveRefusals(t *testing.T) {
+	cases := map[string]func(e *env, id string) url.Values{
+		"stale draft": func(e *env, id string) url.Values {
+			_ = e.st.RemoveCandidate(id)
+			return e.saveForm(nil)
+		},
+		"redrafted since": func(e *env, id string) url.Values {
+			return e.saveForm(url.Values{"draft_created": {"2020-01-01T00:00:00Z"}})
+		},
+		"profile changed": func(e *env, id string) url.Values {
+			v := e.saveForm(nil)
+			ref := filepath.Join(e.root, "06_Reference")
+			_ = os.MkdirAll(ref, 0o755)
+			_ = os.WriteFile(filepath.Join(ref, "profile.md"), []byte("# Profile\n"), 0o644)
+			return v
+		},
+		"heading in section": func(e *env, id string) url.Values {
+			return e.saveForm(url.Values{"sentence": {"- ok\n# Takeover"}})
+		},
+		"no draft": func(e *env, id string) url.Values {
+			v := e.saveForm(nil)
+			_ = e.st.ClearVoiceDraft()
+			return v
+		},
+	}
+	for name, mk := range cases {
+		e, id := draftedEnv(t)
+		before, _ := e.st.ProfileHash()
+		rec := e.form("/api/voice/save", mk(e, id))
+		if !isErr(rec) {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if names, _ := e.st.ToneFileNames(); len(names) != 0 {
+			t.Errorf("%s: samples written %v", name, names)
+		}
+		if name != "profile changed" {
+			if after, _ := e.st.ProfileHash(); after != before {
+				t.Errorf("%s: profile changed", name)
+			}
+		}
 	}
 }
