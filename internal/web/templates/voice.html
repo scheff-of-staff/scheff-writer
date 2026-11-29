@@ -136,13 +136,40 @@
         .decide button:hover { filter: brightness(0.95); }
         .summary { font-size: 0.85rem; color: var(--color-text-muted); margin: 0 0 var(--space-3); }
         .empty { color: var(--color-text-muted); text-align: center; padding: var(--space-8) 0; }
+        .slot { display: contents; }
+
+        .current-voice { margin: 0 0 var(--space-6); }
+        button.ghost {
+            font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+            padding: var(--space-2) var(--space-4); border-radius: var(--radius-full);
+            border: 1px solid var(--color-primary); background: var(--color-bg-base); color: var(--color-primary);
+        }
+        button.ghost:hover { background: var(--color-primary); color: var(--color-text-light); }
+        .no-voice { font-size: 0.9rem; color: var(--color-text-muted); margin: 0; }
+        dialog#current-voice-dialog {
+            width: min(46rem, 92vw); max-height: 85vh; overflow: auto;
+            border: 0; border-radius: var(--radius-lg); padding: var(--space-6);
+            box-shadow: 0 20px 60px rgba(18, 44, 66, 0.25); color: var(--color-text-main);
+        }
+        dialog#current-voice-dialog::backdrop { background: rgba(18, 44, 66, 0.45); }
+        .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+        .dialog-head h2 { font-family: var(--font-display); font-size: 1.6rem; margin: 0; }
+        .dialog-head .close { font-size: 1.5rem; line-height: 1; background: none; border: 0; cursor: pointer; color: var(--color-text-muted); padding: var(--space-1) var(--space-2); }
+        .dialog-head .close:hover { color: var(--color-text-main); }
+        dialog h3 { font-family: var(--font-display); font-size: 1.15rem; margin: var(--space-6) 0 var(--space-2); }
+        .piece-result, .list-result { display: block; font-size: 0.85rem; }
+        .piece-result:empty, .list-result:empty { display: none; }
+        .saved { background: #e3f4ea; color: #1e6b3c; border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-top: var(--space-6); }
 
         .draft-bar {
-            display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap;
+            display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-6);
             background: var(--color-primary); color: var(--color-text-light);
             border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); margin-top: var(--space-12);
         }
-        .draft-bar p { margin: 0; flex: 1 1 18rem; font-size: 0.9rem; }
+        .draft-bar p { margin: 0; font-size: 0.9rem; }
+        .draft-bar form { display: contents; }
+        .draft-bar .bar-status { grid-column: 1 / -1; }
+        .draft-bar .bar-status .result:not(:empty), form.htmx-request .bar-status .busy { display: block; margin-top: var(--space-3); }
         .draft-bar strong { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; display: block; }
         .draft-bar .result .form-result.ok { color: var(--color-text-light); }
         .draft-bar .result .form-result.err { color: #ffc9b8; }
@@ -187,6 +214,7 @@
             main { padding: var(--space-6) var(--space-4) var(--space-12); }
             .piece-head { flex-wrap: wrap; }
             ul.flags li { grid-template-columns: 1fr; }
+            .draft-bar { grid-template-columns: 1fr; row-gap: var(--space-3); }
             .compare { grid-template-columns: 1fr; }
         }
     </style>
@@ -206,6 +234,8 @@
             <h2>Your voice</h2>
             <p>Gather writing that sounds like you: pieces you've published, finished here, or kept in a folder. Then check each one for anything private: keep what's fine to share, redact the rest. Then draft: a model describes your voice from the clear pieces and picks the passages that sound most like you. You review and edit it before anything is saved. Nothing changes your profile or samples until you review and save.</p>
         </section>
+        {{template "voice-current" .}}
+
         <ol class="steps" aria-label="Voice builder steps">
             <li class="now" aria-current="step">1 · Gather</li>
             <li class="now">2 · Check</li>
@@ -214,7 +244,7 @@
         </ol>
 
         <div class="gather">
-            <form class="card wide" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+            <form class="card wide" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button" hx-on::after-request="if (event.detail.successful &amp;&amp; event.detail.xhr.responseText.indexOf('form-result err') &lt; 0) this.reset()">
                 <h3>Paste</h3>
                 <input type="hidden" name="kind" value="paste">
                 <input type="text" name="title" placeholder="Title (optional)" maxlength="200" aria-label="Title">
@@ -222,21 +252,9 @@
                 <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
             </form>
 
-            <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
-                <h3>From the writer</h3>
-                <input type="hidden" name="kind" value="project">
-                {{if .Projects}}
-                <select name="slug" required aria-label="Piece">
-                    {{range .Projects}}<option value="{{.Slug}}">{{.Title}}</option>{{end}}
-                </select>
-                <p class="note">Uses the piece's current draft.</p>
-                <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
-                {{else}}
-                <p class="note">{{if .ProjectsTotal}}Every piece in the writer is already gathered.{{else}}No pieces in the writer yet.{{end}}</p>
-                {{end}}
-            </form>
+            {{template "voice-choice-project" .}}
 
-            <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+            <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button" hx-on::after-request="if (event.detail.successful &amp;&amp; event.detail.xhr.responseText.indexOf('form-result err') &lt; 0) this.reset()">
                 <h3>From a URL</h3>
                 <input type="hidden" name="kind" value="url">
                 {{if .HasFetcher}}
@@ -248,14 +266,44 @@
                 {{end}}
             </form>
 
-            <form class="card" hx-post="/api/voice/upload" hx-encoding="multipart/form-data" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+            <form class="card" hx-post="/api/voice/upload" hx-encoding="multipart/form-data" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button" hx-on::after-request="if (event.detail.successful &amp;&amp; event.detail.xhr.responseText.indexOf('form-result err') &lt; 0) this.reset()">
                 <h3>Upload a file</h3>
                 <input type="file" name="file" required accept=".md,.markdown,.txt,.docx,text/markdown,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="File">
                 <p class="note">Markdown, plain text or Word (.docx), up to {{.MaxUploadMB}} MB.</p>
                 <div class="row"><button class="go" type="submit">Upload</button><span class="busy">reading…</span><span class="result" role="status"></span></div>
             </form>
 
-            {{if .ToneNames}}
+            {{template "voice-choice-tone" .}}
+        </div>
+
+        <p class="privacy"><strong>Private by default.</strong> Gathered pieces stay in the writer's own folder. Once you save them as samples, they're sent to your model provider with every Transform and chat, so leave out anything private.</p>
+
+        {{template "voice-list-head" .}}
+        {{template "voice-pieces" .}}
+
+        {{template "voice-draftbar" .}}
+
+        {{template "voice-review" .}}
+    </main>
+    <script src="/static/htmx.min.js"></script>
+</body>
+</html>
+
+{{define "voice-choice-project"}}<form id="choice-project" class="card"{{if .OOB}} hx-swap-oob="true"{{end}} hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
+                <h3>From the writer</h3>
+                <input type="hidden" name="kind" value="project">
+                {{if .Projects}}
+                <select name="slug" required aria-label="Piece">
+                    {{range .Projects}}<option value="{{.Slug}}">{{.Title}}</option>{{end}}
+                </select>
+                <p class="note">Uses the piece's current draft.</p>
+                <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
+                {{else}}
+                <p class="note">{{if .ProjectsTotal}}Every piece in the writer is already gathered.{{else}}No pieces in the writer yet.{{end}}</p>
+                {{end}}
+            </form>{{end}}
+
+{{define "voice-choice-tone"}}<div id="choice-tone" class="slot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .ToneNames}}
             <form class="card" hx-post="/api/voice/add" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
                 <h3>From your current samples</h3>
                 <input type="hidden" name="kind" value="tone">
@@ -265,27 +313,38 @@
                 <p class="note">Samples Transform uses today, so they're weighed with the new ones.</p>
                 <div class="row"><button class="go" type="submit">Gather</button><span class="busy">saving…</span><span class="result" role="status"></span></div>
             </form>
-            {{end}}
-        </div>
+{{end}}</div>{{end}}
 
-        <p class="privacy"><strong>Private by default.</strong> Gathered pieces stay in the writer's own folder. Once you save them as samples, they're sent to your model provider with every Transform and chat, so leave out anything private.</p>
-
+{{define "voice-list-head"}}<div id="voice-list-head"{{if .OOB}} hx-swap-oob="true"{{end}}>
         <h2 class="section">Gathered <span class="n">{{.Count}} of {{.Max}}{{if .TotalSize}} · {{.TotalSize}}{{end}}</span></h2>
         {{if .Candidates}}
         <p class="summary">{{.ClearCount}} of {{.Count}} pieces clear. Only clear pieces go on to the draft.</p>
+        {{end}}
+        <span class="list-result" role="status"></span>
+</div>{{end}}
+
+{{define "voice-pieces"}}<div id="pieces"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{if .Candidates}}
         <ul class="pieces">
-            {{range .Candidates}}
-            <li>
+            {{range .Candidates}}{{template "voice-piece" .}}{{end}}
+        </ul>
+{{else}}
+        <p class="empty">Nothing gathered yet. Three to five pieces that sound most like you is a good start; more gives the later steps more to choose from.</p>
+{{end}}
+</div>{{end}}
+
+{{define "voice-piece"}}<li class="piece" id="piece-{{.ID}}">
                 <div class="piece-head">
                     <span class="title">{{.Title}}</span>
                     <span class="tag">{{.Origin}}</span>
                     {{if .Clear}}<span class="status clear">Clear</span>{{else}}<span class="status check">{{len .Pending}} to check</span>{{end}}
                     <span class="meta" title="{{.Gathered.Format "2006-01-02 15:04"}}">{{.Size}}</span>
-                    <form class="remove" hx-post="/api/voice/remove" hx-target="find .result" hx-swap="innerHTML">
+                    <form class="remove" hx-post="/api/voice/remove" hx-swap="none">
                         <input type="hidden" name="id" value="{{.ID}}">
-                        <button type="submit">Remove</button><span class="result" role="status"></span>
+                        <button type="submit">Remove</button>
                     </form>
                 </div>
+                <span class="piece-result" role="status"></span>
                 {{if .Ref}}<div class="ref">{{.Ref}}</div>{{end}}
                 {{if .Kept}}<div class="kept-note">{{.Kept}} kept as written</div>{{end}}
                 {{if .Pending}}
@@ -297,11 +356,11 @@
                         <span class="snippet">{{.Before}}<mark>{{.Match}}</mark>{{.After}}</span>
                         {{if .Kind}}
                         <span class="decide">
-                            <form hx-post="/api/voice/flag" hx-target="closest .decide" hx-swap="beforeend">
+                            <form hx-post="/api/voice/flag" hx-target="closest li.piece" hx-swap="outerHTML">
                                 <input type="hidden" name="id" value="{{$id}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="match" value="{{.Match}}"><input type="hidden" name="action" value="keep">
                                 <button type="submit" title="It's fine to share: keep it as written">Keep</button>
                             </form>
-                            <form hx-post="/api/voice/flag" hx-target="closest .decide" hx-swap="beforeend">
+                            <form hx-post="/api/voice/flag" hx-target="closest li.piece" hx-swap="outerHTML">
                                 <input type="hidden" name="id" value="{{$id}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="match" value="{{.Match}}"><input type="hidden" name="action" value="redact">
                                 <button type="submit" class="redact" title="Replace every occurrence in this piece with a placeholder">Redact</button>
                             </form>
@@ -315,26 +374,20 @@
                     <summary>Show text</summary>
                     <pre>{{.Text}}</pre>
                 </details>
-            </li>
-            {{end}}
-        </ul>
-        {{else}}
-        <p class="empty">Nothing gathered yet. Three to five pieces that sound most like you is a good start; more gives the later steps more to choose from.</p>
-        {{end}}
+            </li>{{end}}
 
-        <section class="draft-bar" aria-label="Draft">
+{{define "voice-draftbar"}}<section id="draft-bar" class="draft-bar" aria-label="Draft"{{if .OOB}} hx-swap-oob="true"{{end}}>
             <p><strong>Draft your voice</strong>{{if .ClearCount}}Sends the {{.ClearCount}} clear piece{{if ne .ClearCount 1}}s{{end}} to {{.VoiceModel}}. Takes a minute or two.{{else}}Clear at least one piece first. Three to five works best.{{end}}</p>
             <form hx-post="/api/voice/draft" hx-target="find .result" hx-swap="innerHTML" hx-disabled-elt="find button">
-                <div class="row">
-                    <button class="go" type="submit" {{if not .ClearCount}}disabled{{end}}>{{if .Draft}}Redraft{{else}}Draft my voice{{end}}</button>
-                    <span class="busy">drafting…</span>
-                    <span class="result" role="status"></span>
-                </div>
+                <button class="go" type="submit" {{if not .ClearCount}}disabled{{end}}>{{if .Draft}}Redraft{{else}}Draft my voice{{end}}</button>
+                <div class="bar-status"><span class="busy">Drafting… this takes a minute or two.</span><span class="result" role="status"></span></div>
             </form>
-        </section>
+        </section>{{end}}
 
+{{define "voice-review"}}<div id="review"{{if .OOB}} hx-swap-oob="true"{{end}}>
+        {{if .Saved}}<div class="saved" role="status"><strong>Saved.</strong> {{.Saved}}</div>{{end}}
         {{with .Draft}}
-        <form class="draft" aria-label="Review and save" hx-post="/api/voice/save" hx-target="find .save-result" hx-swap="innerHTML" hx-disabled-elt="find button.save">
+        <form class="draft" aria-label="Review and save" hx-post="/api/voice/save" hx-swap="none" hx-disabled-elt="find button.save">
             <input type="hidden" name="draft_created" value="{{.CreatedStamp}}">
             <input type="hidden" name="profile_hash" value="{{$.ProfileHash}}">
             <p class="draft-meta">Drafted {{.Created.Format "Jan 2, 15:04"}} UTC by {{.Model}}. Edit anything before saving.</p>
@@ -391,7 +444,29 @@
             <p class="next-step">Saving rewrites only these two sections of <code>profile.md</code>; everything else in it stays as it is. Your gathered pieces stay here for next time.</p>
         </form>
         {{end}}
-    </main>
-    <script src="/static/htmx.min.js"></script>
-</body>
-</html>
+</div>{{end}}
+
+{{define "voice-current"}}<div id="current-voice" class="current-voice"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{if .HasVoice}}
+        <button type="button" class="ghost" onclick="document.getElementById('current-voice-dialog').showModal()">What's my current voice?</button>
+        <dialog id="current-voice-dialog" aria-labelledby="cv-title">
+            <div class="dialog-head">
+                <h2 id="cv-title">Your current voice</h2>
+                <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+            </div>
+            <p class="note">What Transform and chat send with every request: the two Voice sections of <code>profile.md</code> and the samples in <code>tone/</code>.</p>
+            <h3>Voice — sentence-level</h3>
+            {{if .CurrentSentence}}<pre class="current">{{.CurrentSentence}}</pre>{{else}}<p class="none">Nothing yet.</p>{{end}}
+            <h3>Voice — what I'd never write</h3>
+            {{if .CurrentNever}}<pre class="current">{{.CurrentNever}}</pre>{{else}}<p class="none">Nothing yet.</p>{{end}}
+            <h3>Samples <span class="meta">{{len .CurrentSamples}}</span></h3>
+            {{if .CurrentSamples}}
+            <ol class="samples">
+                {{range .CurrentSamples}}<li><strong>{{.Name}}</strong><details><summary>Show sample</summary><pre>{{.Text}}</pre></details></li>{{end}}
+            </ol>
+            {{else}}<p class="none">No samples yet.</p>{{end}}
+        </dialog>
+{{else}}
+        <p class="note no-voice">No voice saved yet. Gather your writing below and draft one, or fill in <code>profile.md</code> and <code>tone/</code> by hand.</p>
+{{end}}
+</div>{{end}}

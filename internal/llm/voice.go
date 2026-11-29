@@ -109,23 +109,23 @@ func (c *Client) DraftVoice(ctx context.Context, req DraftVoiceRequest) (*VoiceD
 		b.WriteString("\n[" + p.Label + "] " + oneLine(p.Title) + "\n" + p.Text + "\n")
 	}
 
-	content, usage, elapsed, err := c.completeJSON(ctx, draftVoicePrompt, b.String(), 2000)
+	rep, err := c.completeJSON(ctx, draftVoicePrompt, b.String(), 3000)
 	if err != nil {
 		return nil, err
 	}
 	var raw struct {
-		SentenceLevel []rawBullet `json:"sentence_level"`
-		NeverWrite    []rawBullet `json:"never_write"`
+		SentenceLevel []any `json:"sentence_level"`
+		NeverWrite    []any `json:"never_write"`
 	}
-	if err := json.Unmarshal([]byte(unfence(content)), &raw); err != nil {
-		return nil, errors.New("model did not return parseable JSON")
+	if err := decodeReply(rep, &raw); err != nil {
+		return nil, err
 	}
 	d := &VoiceDraft{
 		SentenceLevel: cleanBullets(raw.SentenceLevel, labels, maxSentenceBullets),
 		NeverWrite:    cleanBullets(raw.NeverWrite, labels, maxNeverBullets),
 		Model:         c.Model,
-		InputTokens:   usage.PromptTokens, OutputTokens: usage.CompletionTokens,
-		Elapsed: elapsed,
+		InputTokens:   rep.Usage.PromptTokens, OutputTokens: rep.Usage.CompletionTokens,
+		Elapsed: rep.Elapsed,
 	}
 	if len(d.SentenceLevel) == 0 && len(d.NeverWrite) == 0 {
 		return nil, errors.New("model returned an empty draft")
@@ -144,15 +144,23 @@ func (c *Client) DraftVoice(ctx context.Context, req DraftVoiceRequest) (*VoiceD
 	return d, nil
 }
 
-type rawBullet struct {
-	Text   any   `json:"text"`
-	Pieces []any `json:"pieces"`
-}
-
-func cleanBullets(in []rawBullet, labels map[string]bool, max int) []VoiceBullet {
+// cleanBullets accepts each bullet as {"text": …, "pieces": […]} or as
+// a plain string (models don't always keep the object shape).
+func cleanBullets(in []any, labels map[string]bool, max int) []VoiceBullet {
 	var out []VoiceBullet
-	for _, r := range in {
-		text := oneLine(str(r.Text))
+	for _, item := range in {
+		var textVal any
+		var pieces []any
+		switch v := item.(type) {
+		case string:
+			textVal = v
+		case map[string]any:
+			textVal = v["text"]
+			pieces, _ = v["pieces"].([]any)
+		default:
+			continue
+		}
+		text := oneLine(str(textVal))
 		text = strings.TrimLeft(text, "#>-*+ \t")
 		text = strings.TrimSpace(text)
 		if text == "" {
@@ -163,7 +171,7 @@ func cleanBullets(in []rawBullet, labels map[string]bool, max int) []VoiceBullet
 		}
 		seen := map[string]bool{}
 		var ps []string
-		for _, p := range r.Pieces {
+		for _, p := range pieces {
 			l := strings.TrimSpace(str(p))
 			if labels[l] && !seen[l] {
 				seen[l] = true
@@ -215,28 +223,34 @@ func (c *Client) SelectPassages(ctx context.Context, passages []PassageRef) ([]R
 		known[p.Label] = true
 		b.WriteString("\n[" + p.Label + "] (from " + p.Piece + ")\n" + p.Text + "\n")
 	}
-	content, _, _, err := c.completeJSON(ctx, selectPassagesPrompt, b.String(), 1500)
+	rep, err := c.completeJSON(ctx, selectPassagesPrompt, b.String(), 1500)
 	if err != nil {
 		return nil, err
 	}
 	var raw struct {
-		Ranked []struct {
-			ID     any `json:"id"`
-			Reason any `json:"reason"`
-		} `json:"ranked"`
+		Ranked []any `json:"ranked"`
 	}
-	if err := json.Unmarshal([]byte(unfence(content)), &raw); err != nil {
-		return nil, errors.New("model did not return parseable JSON")
+	if err := decodeReply(rep, &raw); err != nil {
+		return nil, err
 	}
 	seen := map[string]bool{}
 	var out []RankedPassage
-	for _, r := range raw.Ranked {
-		id := strings.TrimSpace(str(r.ID))
+	for _, item := range raw.Ranked {
+		var idVal, reasonVal any
+		switch v := item.(type) {
+		case string:
+			idVal = v
+		case map[string]any:
+			idVal, reasonVal = v["id"], v["reason"]
+		default:
+			continue
+		}
+		id := strings.TrimSpace(str(idVal))
 		if !known[id] || seen[id] {
 			continue
 		}
 		seen[id] = true
-		reason := oneLine(str(r.Reason))
+		reason := oneLine(str(reasonVal))
 		if rs := []rune(reason); len(rs) > maxReason {
 			reason = strings.TrimSpace(string(rs[:maxReason-1])) + "…"
 		}
@@ -253,10 +267,17 @@ type usage struct {
 	CompletionTokens int `json:"completion_tokens"`
 }
 
+// reply is one model answer: its text, why it stopped, and its cost.
+type reply struct {
+	Content string
+	Finish  string // "stop", "length", …
+	Usage   usage
+	Elapsed time.Duration
+}
+
 // completeJSON sends one system + user exchange asking for a JSON
-// object and returns the reply text.
-func (c *Client) completeJSON(ctx context.Context, system, user string, maxTokens int) (string, usage, time.Duration, error) {
-	var u usage
+// object and returns the reply.
+func (c *Client) completeJSON(ctx context.Context, system, user string, maxTokens int) (*reply, error) {
 	buf, err := json.Marshal(map[string]any{
 		"model":           c.Model,
 		"max_tokens":      maxTokens,
@@ -268,12 +289,12 @@ func (c *Client) completeJSON(ctx context.Context, system, user string, maxToken
 		},
 	})
 	if err != nil {
-		return "", u, 0, fmt.Errorf("marshal: %w", err)
+		return nil, fmt.Errorf("marshal: %w", err)
 	}
 	start := time.Now()
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL+"/v1/chat/completions", bytes.NewReader(buf))
 	if err != nil {
-		return "", u, 0, err
+		return nil, err
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -283,28 +304,63 @@ func (c *Client) completeJSON(ctx context.Context, system, user string, maxToken
 	}
 	resp, err := hc.Do(httpReq)
 	if err != nil {
-		return "", u, 0, fmt.Errorf("post model endpoint: %w", err)
+		return nil, fmt.Errorf("post model endpoint: %w", err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", u, 0, fmt.Errorf("model endpoint %d: %s", resp.StatusCode, firstLine(string(raw)))
+		return nil, fmt.Errorf("model endpoint %d: %s", resp.StatusCode, firstLine(string(raw)))
 	}
 	var parsed struct {
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage usage `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", u, 0, fmt.Errorf("decode model response: %w", err)
+		return nil, fmt.Errorf("decode model response: %w", err)
 	}
 	if len(parsed.Choices) == 0 {
-		return "", u, 0, errors.New("model returned no choices")
+		return nil, errors.New("model returned no choices")
 	}
-	return parsed.Choices[0].Message.Content, parsed.Usage, time.Since(start), nil
+	ch := parsed.Choices[0]
+	return &reply{Content: ch.Message.Content, Finish: ch.FinishReason, Usage: parsed.Usage, Elapsed: time.Since(start)}, nil
+}
+
+// decodeReply finds the JSON object in a reply (bare, fenced, or with
+// prose around it) and decodes it into dst. Errors describe the reply
+// by size and stop reason only, never by content.
+func decodeReply(r *reply, dst any) error {
+	text := unfence(r.Content)
+	err := json.Unmarshal([]byte(text), dst)
+	if err != nil {
+		if i, j := strings.Index(r.Content, "{"), strings.LastIndex(r.Content, "}"); i >= 0 && j > i {
+			err = json.Unmarshal([]byte(r.Content[i:j+1]), dst)
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	if r.Finish == "length" {
+		return fmt.Errorf("model reply was cut off at its output limit (%d bytes)", len(r.Content))
+	}
+	return fmt.Errorf("model did not return parseable JSON (%d bytes, stop reason %q, %s)", len(r.Content), r.Finish, jsonShape(err))
+}
+
+// jsonShape names what kind of JSON problem err is, without quoting it.
+func jsonShape(err error) string {
+	var syn *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syn):
+		return fmt.Sprintf("syntax error at byte %d", syn.Offset)
+	case errors.As(err, &typ):
+		return fmt.Sprintf("field %q is a %s, expected %s", typ.Field, typ.Value, typ.Type)
+	}
+	return "unexpected shape"
 }
 
 // unfence unwraps a ```json fenced reply.

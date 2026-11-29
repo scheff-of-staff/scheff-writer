@@ -171,7 +171,7 @@ func (s *server) handleVoiceDraft(w http.ResponseWriter, r *http.Request) {
 	log.Printf("voice: drafted model=%s pieces=%d bullets=%d+%d passages=%d samples=%d in=%d out=%d ms=%d",
 		client.Model, len(pieces), len(d.SentenceLevel), len(d.NeverWrite), len(offered), len(samples),
 		d.InputTokens, d.OutputTokens, d.Elapsed.Milliseconds())
-	fragmentOK(w, fmt.Sprintf("Drafted from %d piece%s.", len(pieces), plural(len(pieces))), 1)
+	s.voiceUpdate(w, fmt.Sprintf("Drafted from %d piece%s. Review it below.", len(pieces), plural(len(pieces))), nil, regionsAfterDraft...)
 }
 
 func toPoints(bs []llm.VoiceBullet, idOf map[string]string) []store.VoicePoint {
@@ -299,25 +299,25 @@ func bulletLines(ps []pointView) string {
 func (s *server) handleVoiceSave(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 3*store.MaxVoiceSection+16*1024)
 	if err := r.ParseForm(); err != nil {
-		fragmentErr(w, "The voice sections are too long.")
+		voiceErrAt(w, "#review .save-result", "The voice sections are too long.")
 		return
 	}
 	d, err := s.cfg.Store.VoiceDraft()
 	if err != nil || d == nil {
-		fragmentErr(w, "There's no draft to save. Draft your voice first.")
+		voiceErrAt(w, "#review .save-result", "There's no draft to save. Draft your voice first.")
 		return
 	}
 	if r.PostFormValue("draft_created") != d.Created.Format(time.RFC3339Nano) {
-		fragmentErr(w, "A newer draft exists. Reload the page and review that one.")
+		voiceErrAt(w, "#review .save-result", "A newer draft exists. Reload the page and review that one.")
 		return
 	}
 	cands, err := s.cfg.Store.Candidates()
 	if err != nil {
-		fragmentErr(w, "Couldn't read the gathered pieces.")
+		voiceErrAt(w, "#review .save-result", "Couldn't read the gathered pieces.")
 		return
 	}
 	if v := s.draftForPage(cands); v == nil || v.Stale {
-		fragmentErr(w, "This draft is out of date. Redraft before saving.")
+		voiceErrAt(w, "#review .save-result", "This draft is out of date. Redraft before saving.")
 		return
 	}
 
@@ -345,11 +345,11 @@ func (s *server) handleVoiceSave(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var ce store.CandidateError
 		if errors.As(err, &ce) {
-			fragmentErr(w, ce.Error())
+			voiceErrAt(w, "#review .save-result", ce.Error())
 			return
 		}
 		log.Printf("voice: save: %v", err)
-		fragmentErr(w, "Saving failed. Nothing was changed.")
+		voiceErrAt(w, "#review .save-result", "Saving failed. Nothing was changed.")
 		return
 	}
 	if err := s.cfg.Store.ClearVoiceDraft(); err != nil {
@@ -358,12 +358,12 @@ func (s *server) handleVoiceSave(w http.ResponseWriter, r *http.Request) {
 	// Metadata only.
 	log.Printf("voice: saved samples=%d archived=%d profile_bytes=%d", res.Written, res.Archived, res.ProfileBytes)
 
-	msg := "Saved. Transform and chat now use your new voice."
+	msg := "Transform and chat now use your new voice."
 	if res.Archived > 0 {
 		msg += fmt.Sprintf(" %d earlier sample%s moved to %s.", res.Archived, plural(res.Archived), template.HTMLEscapeString(res.ArchiveDir))
 	}
 	if res.ProfileBytes > profileSendLimit {
 		msg += fmt.Sprintf(" Note: your profile is now %s and only the first 4 KB is sent to the model.", kb(res.ProfileBytes))
 	}
-	fragmentOK(w, msg, 3)
+	s.voiceUpdate(w, "", map[string]any{"Saved": template.HTML(msg)}, regionsAfterSave...)
 }
