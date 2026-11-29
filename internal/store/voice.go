@@ -10,6 +10,7 @@ package store
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,6 +30,7 @@ const (
 
 	maxCandidateTitle = 200
 	maxCandidateRef   = 2048
+	maxFlagKey        = 4096
 	voiceLockKey      = ".voice" // can't collide with a project slug
 )
 
@@ -193,10 +195,103 @@ func (s *Store) RemoveCandidate(id string) error {
 		return err
 	}
 	defer s.lock(voiceLockKey)()
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, p := range []string{path, s.keptPath(id)} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
+}
+
+// keptPath is the side file holding the author's "keep" decisions for
+// a candidate's flags. Its name never matches CandidateIDRe + ".md", so
+// Candidates() skips it.
+func (s *Store) keptPath(id string) string {
+	return filepath.Join(s.voiceDir(), id+".kept.json")
+}
+
+// KeptFlags returns the flag keys the author chose to keep.
+func (s *Store) KeptFlags(id string) (map[string]bool, error) {
+	if _, err := s.candidatePath(id); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	raw, err := readFile(s.keptPath(id))
+	if errors.Is(err, ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	if err := json.Unmarshal([]byte(raw), &keys); err != nil {
+		return nil, fmt.Errorf("candidate %s: kept flags unreadable", id)
+	}
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out, nil
+}
+
+// KeepFlag records that the author keeps a flagged value as written.
+// key is opaque here (the caller's flag key).
+func (s *Store) KeepFlag(id, key string) error {
+	path, err := s.candidatePath(id)
+	if err != nil {
+		return err
+	}
+	if key == "" || len(key) > maxFlagKey {
+		return CandidateError("Invalid flag.")
+	}
+	defer s.lock(voiceLockKey)()
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrNotFound
+		}
+		return err
+	}
+	kept, err := s.KeptFlags(id)
+	if err != nil {
+		return err
+	}
+	kept[key] = true
+	keys := make([]string, 0, len(kept))
+	for k := range kept {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	b, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(s.keptPath(id), b)
+}
+
+// RedactCandidate replaces every occurrence of match in a candidate's
+// text with placeholder. Front matter is kept byte-for-byte.
+func (s *Store) RedactCandidate(id, match, placeholder string) error {
+	path, err := s.candidatePath(id)
+	if err != nil {
+		return err
+	}
+	if match == "" || placeholder == "" || len(match) > maxFlagKey {
+		return CandidateError("Invalid flag.")
+	}
+	defer s.lock(voiceLockKey)()
+	raw, err := readFile(path)
+	if err != nil {
+		return err
+	}
+	fmText, body, ok := splitFrontMatter(raw)
+	if !ok {
+		return fmt.Errorf("candidate %s has no front matter", id)
+	}
+	text := strings.TrimSpace(body)
+	if !strings.Contains(text, match) {
+		return CandidateError("That text is no longer in the piece.")
+	}
+	text = strings.ReplaceAll(text, match, placeholder)
+	return atomicWrite(path, []byte("---\n"+fmText+"\n---\n\n"+text+"\n"))
 }
 
 // ToneFileNames lists the reference folder's tone samples (the files

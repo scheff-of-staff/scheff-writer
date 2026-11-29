@@ -234,3 +234,188 @@ func TestVoiceStagingIsOutsideReference(t *testing.T) {
 		t.Fatalf("gathering touched the reference folder: %v", err)
 	}
 }
+
+func TestKeepFlagPersistsAndRemoveCleansUp(t *testing.T) {
+	s, _ := newStore(t)
+	id, _ := s.AddCandidate(NewCandidate{Origin: "paste", Title: "p", Text: "Mail a@example.org"})
+	kept, err := s.KeptFlags(id)
+	if err != nil || len(kept) != 0 {
+		t.Fatalf("kept = %v, err = %v", kept, err)
+	}
+	for _, k := range []string{"email\x00a@example.org", "phone\x00020 7946 0958", "email\x00a@example.org"} {
+		if err := s.KeepFlag(id, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, _ = s.KeptFlags(id)
+	if len(kept) != 2 || !kept["email\x00a@example.org"] || !kept["phone\x00020 7946 0958"] {
+		t.Fatalf("kept = %v", kept)
+	}
+	// The side file isn't listed as a candidate.
+	if list, _ := s.Candidates(); len(list) != 1 {
+		t.Fatalf("candidates = %d", len(list))
+	}
+	if err := s.RemoveCandidate(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Root, ".writer", "voice", id+".kept.json")); !os.IsNotExist(err) {
+		t.Fatalf("side file left behind: %v", err)
+	}
+}
+
+func TestKeepFlagValidation(t *testing.T) {
+	s, _ := newStore(t)
+	id, _ := s.AddCandidate(NewCandidate{Origin: "paste", Title: "p", Text: "x"})
+	if err := s.KeepFlag(id, ""); err == nil {
+		t.Error("empty key accepted")
+	}
+	if err := s.KeepFlag(id, strings.Repeat("k", maxFlagKey+1)); err == nil {
+		t.Error("overlong key accepted")
+	}
+	if err := s.KeepFlag("2026-11-15-120000-00000000", "email\x00a@b.co"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing candidate: err = %v", err)
+	}
+	if err := s.KeepFlag("../x", "email\x00a@b.co"); err == nil {
+		t.Error("bad id accepted")
+	}
+}
+
+func TestRedactCandidate(t *testing.T) {
+	s, _ := newStore(t)
+	text := "Mail a@example.org today.\n\nOr a@example.org tomorrow."
+	id, _ := s.AddCandidate(NewCandidate{Origin: "url", Title: "T", Ref: "https://example.org/p", Text: text})
+	before := read(t, s, filepath.Join(".writer", "voice", id+".md"))
+	if err := s.RedactCandidate(id, "a@example.org", "[email]"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Candidate(id)
+	if c.Text != "Mail [email] today.\n\nOr [email] tomorrow." {
+		t.Fatalf("text = %q", c.Text)
+	}
+	if c.Origin != "url" || c.Ref != "https://example.org/p" || c.Title != "T" {
+		t.Fatalf("front matter changed: %+v", c)
+	}
+	after := read(t, s, filepath.Join(".writer", "voice", id+".md"))
+	fmBefore, _, _ := splitFrontMatter(before)
+	fmAfter, _, _ := splitFrontMatter(after)
+	if fmBefore != fmAfter {
+		t.Fatalf("front matter not kept byte-for-byte:\n%s\n---\n%s", fmBefore, fmAfter)
+	}
+	if err := s.RedactCandidate(id, "a@example.org", "[email]"); err == nil {
+		t.Fatal("redacting text that's gone was accepted")
+	}
+}
+
+func TestRedactCandidateValidation(t *testing.T) {
+	s, _ := newStore(t)
+	id, _ := s.AddCandidate(NewCandidate{Origin: "paste", Title: "p", Text: "secret"})
+	for name, args := range map[string][2]string{
+		"empty match":       {"", "[x]"},
+		"empty placeholder": {"secret", ""},
+		"long match":        {strings.Repeat("s", maxFlagKey+1), "[x]"},
+	} {
+		if err := s.RedactCandidate(id, args[0], args[1]); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := s.RedactCandidate("../x", "secret", "[x]"); err == nil {
+		t.Error("bad id accepted")
+	}
+}
+
+func TestVoiceDraftRoundTrip(t *testing.T) {
+	s, _ := newStore(t)
+	if d, err := s.VoiceDraft(); err != nil || d != nil {
+		t.Fatalf("no draft yet: d = %v, err = %v", d, err)
+	}
+	in := &VoiceDraft{
+		Created:       time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC),
+		Model:         "voice-model",
+		SentenceLevel: []VoicePoint{{Text: "Short sentences.", Pieces: []string{"c1"}}},
+		NeverWrite:    []VoicePoint{{Text: "No filler.", Pieces: []string{"c2"}}},
+		Samples:       []VoiceSample{{CandidateID: "c1", Title: "T", Origin: "paste", Text: "Verbatim passage.", Reason: "Dry."}},
+		Basis:         []VoiceBasis{{CandidateID: "c1", Hash: "abc"}},
+	}
+	if err := s.SaveVoiceDraft(in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.VoiceDraft()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Model != "voice-model" || out.SentenceLevel[0].Text != "Short sentences." ||
+		out.Samples[0].Text != "Verbatim passage." || out.Basis[0].Hash != "abc" || !out.Created.Equal(in.Created) {
+		t.Fatalf("round trip = %+v", out)
+	}
+	// The draft file isn't listed as a candidate.
+	if list, _ := s.Candidates(); len(list) != 0 {
+		t.Fatalf("candidates = %d", len(list))
+	}
+	if _, err := os.Stat(filepath.Join(s.Root, "06_Reference")); !os.IsNotExist(err) {
+		t.Fatal("saving a draft touched the reference folder")
+	}
+}
+
+func TestCandidateHashChangesWithText(t *testing.T) {
+	a, b := CandidateHash("one"), CandidateHash("one ")
+	if a == "" || a == b || a != CandidateHash("one") {
+		t.Fatalf("hashes: %q %q", a, b)
+	}
+}
+
+const profileFixture = `---
+type: reference
+name: ""
+---
+
+# Profile
+
+Intro paragraph.
+
+## Who I am
+
+An engineer.
+
+## Voice — sentence-level
+
+- Short declarative sentences.
+- Dry, not snarky.
+
+## Voice — what I'd never write
+
+- "Synergies."
+
+## Audience
+
+Peers.
+`
+
+func TestVoiceSections(t *testing.T) {
+	s, _ := newStore(t)
+	sent, never, err := s.VoiceSections()
+	if err != nil || sent != "" || never != "" {
+		t.Fatalf("no profile: %q %q %v", sent, never, err)
+	}
+	dir := filepath.Join(s.Root, "06_Reference")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "profile.md"), []byte(profileFixture), 0o644)
+	sent, never, err = s.VoiceSections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent != "- Short declarative sentences.\n- Dry, not snarky." || never != `- "Synergies."` {
+		t.Fatalf("sections = %q / %q", sent, never)
+	}
+}
+
+func TestVoiceSectionsIgnoresTemplatePlaceholder(t *testing.T) {
+	s, _ := newStore(t)
+	dir := filepath.Join(s.Root, "06_Reference")
+	_ = os.MkdirAll(dir, 0o755)
+	tpl := "# Profile\n\n## Voice — sentence-level\n\n(Bullets are fine. Specific. Example:\n- Short.)\n\n## Voice — what I'd never write\n\n(Two-three lines.)\n"
+	_ = os.WriteFile(filepath.Join(dir, "profile.md"), []byte(tpl), 0o644)
+	sent, never, err := s.VoiceSections()
+	if err != nil || sent != "" || never != "" {
+		t.Fatalf("template read as content: %q / %q (%v)", sent, never, err)
+	}
+}
