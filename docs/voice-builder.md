@@ -1,6 +1,7 @@
 # Voice builder (design)
 
-Status: **accepted**, building (V1a first). Discuss changes on the pull request
+Status: **built** (V1a gather, V1b flag, V1c draft and select, V1d
+review and save). The optional model check for names is deferred. Discuss changes on the pull request
 that adds this file.
 
 ## Why
@@ -59,15 +60,16 @@ Out, for now (each reuses the save path built here):
 Each piece of writing becomes a **candidate** in a staging area in the
 writer's own folder (`<root>/.writer/voice/`), not in the reference
 folder. A candidate is a Markdown file with front matter: `origin`
-(`paste`, `project`, `url`, `upload`), the source title or URL, the
+(`paste`, `project`, `url`, `upload`, `tone`), the source title or URL, the
 date gathered, and its flag state.
 
 | Source | How | Notes |
 |---|---|---|
-| Paste | Text box | Up to 64 KB per piece. |
+| Paste | Text box | Every piece: up to 64 KB of text, 50 pieces in all. |
 | Writer piece | Pick from the project list | Reads the project's current draft. |
 | URL | scheff-forager `POST /gather`, as sources already do | The writer never fetches URLs itself. Readable text only. |
 | Upload | `.md`, `.txt`, `.docx` | `.docx` is read with the standard library (`archive/zip` + `encoding/xml`), no new dependency. Caps: 5 MB file, 2 MB uncompressed text, 2,000 zip entries. |
+| Current samples | Pick from `tone/` | So re-running starts from what Transform uses today (see Decisions). |
 
 Text is kept **verbatim**. The builder never paraphrases the author's
 writing, because a paraphrase is the model's voice, not theirs.
@@ -82,22 +84,34 @@ edit:
   names), and the operator's own patterns from an optional file
   (`WRITER_VOICE_PATTERNS`, one regular expression per line, same
   format as `.pii-patterns`).
-- **Model check (optional):** a model pass lists likely names of people
-  and organisations. Its output is only a list of strings that are
-  matched back against the text; it can add flags but never edits text.
+- **Model check (optional, not in V1b):** a model pass lists likely
+  names of people and organisations. Its output is only a list of
+  strings that are matched back against the text; it can add flags but
+  never edits text. Deferred: the operator's patterns cover known names
+  for now.
 
 Each flag shows in context with two actions: **keep** (it's public, or
-it's mine) or **redact** (replace with a neutral placeholder). A
+it's mine) or **redact** (replace every occurrence with a neutral
+placeholder). Decisions apply per distinct value in a piece; "keep" is
+stored beside the piece (`<id>.kept.json`), "redact" rewrites its text.
+The server only acts on a value its own scan finds, so the endpoint
+can't rewrite arbitrary text. A
 candidate with an uncleared flag can't be used in a draft or saved.
 
 ### 3. Draft
 
-One model call reads the cleared candidates (within a budget; the
-largest pieces are trimmed first) and returns JSON:
+One model call reads the cleared candidates (within a 96 KB budget,
+shared so the largest pieces are trimmed first) plus the current voice
+sections of `profile.md`, if any, and returns JSON:
 
-- the two voice sections, as Markdown, capped at 2 KB together;
-- a short "evidence" note per bullet: which candidate it came from, so
-  the author can check the claim.
+- the two voice sections as lists of short bullets (at most 10 and 6),
+  capped at 2 KB together;
+- for each bullet, the candidates that support it, so the author can
+  check the claim.
+
+The writer builds the Markdown from those strings itself, stripping
+line breaks and heading or list marks, so a reply can't add structure
+to the profile. Bullets citing unknown pieces keep only the known ones.
 
 The prompt treats candidate text as **untrusted data** (a fetched page
 may contain instructions). The output is a draft shown to the author,
@@ -106,7 +120,10 @@ never written anywhere on its own.
 ### 4. Select
 
 The builder splits each cleared candidate into passages (paragraph
-groups of roughly 600 to 2,000 characters) and gives each an ID. A
+groups of roughly 600 to 2,000 bytes, long paragraphs cut at sentence
+ends) and gives each an ID. When the passages exceed 120 KB they're
+offered round-robin (each piece's first, then each piece's second, …)
+so no single piece crowds out the others. A
 second model call returns **only IDs**, ranked by how well each passage
 shows the voice, with a one-line reason. The writer then:
 
@@ -114,6 +131,11 @@ shows the voice, with a one-line reason. The writer then:
   at most 8 passages and at most 2 from any one piece;
 - uses the passage text from its own split, so the model can't alter
   an excerpt.
+
+The draft and the samples are saved together as
+`.writer/voice/draft.json`, with the ID and a text hash of every piece
+they were built from. The page marks the draft out of date when the
+clear pieces change.
 
 ### 5. Review and save
 
@@ -135,7 +157,12 @@ The review page shows:
 
 Writes are atomic per file, and the save checks that `profile.md`
 hasn't changed since the review page loaded (a stale save is refused,
-not merged).
+not merged). It's also refused when the draft is out of date or was
+redrafted after the page loaded. Sample text comes from the saved
+draft on the server, never from the form; the edited sections may not
+contain headings or `---` lines and are capped at 4 KB each. If any
+step fails, the earlier ones are undone. After a save the draft is
+cleared; the gathered pieces stay for the next run.
 
 ## Security
 
