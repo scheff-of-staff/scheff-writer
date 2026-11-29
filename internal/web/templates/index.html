@@ -91,6 +91,7 @@
         <img class="logo" src="/static/logo.png" alt="">
         <h1>Scheff Writer</h1>
         <nav>
+            <a href="/voice">Your voice</a>
             {{if homeURL}}<a href="{{homeURL}}">Scheff ↗</a>{{end}}
             {{if .Auth}}<form method="post" action="/logout"><button type="submit">Sign out</button></form>{{end}}
         </nav>
