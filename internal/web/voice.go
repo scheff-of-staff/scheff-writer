@@ -183,7 +183,7 @@ func (s *server) writeRegions(w http.ResponseWriter, data map[string]any, names 
 	data["OOB"] = true
 	for _, n := range names {
 		if err := s.tpl.ExecuteTemplate(w, n, data); err != nil {
-			log.Printf("voice: render %s: %v", n, err)
+			log.Printf("render region %s: %v", n, err)
 		}
 	}
 	data["OOB"] = false
@@ -203,7 +203,7 @@ func (s *server) voiceUpdate(w http.ResponseWriter, okHTML string, extra map[str
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if okHTML != "" {
-		fragmentOK(w, okHTML, 0)
+		fragmentOK(w, okHTML)
 	}
 	s.writeRegions(w, data, regions...)
 }

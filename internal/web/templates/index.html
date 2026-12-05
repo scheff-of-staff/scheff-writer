@@ -97,10 +97,12 @@
         </nav>
     </header>
     <main>
-        <form class="new" method="post" action="/api/create-project">
+        <form class="new" method="post" action="/api/create-project"
+              hx-post="/api/create-project" hx-target="#new-result" hx-swap="innerHTML">
             <input type="text" name="title" placeholder="Start a new piece: give it a working title" maxlength="200" required aria-label="Working title">
             <button type="submit">Start writing</button>
         </form>
+        <div id="new-result" aria-live="polite"></div>
         <p class="hint">You can change the title later in the draft itself.</p>
 
         {{if .Groups}}
@@ -121,5 +123,6 @@
             <p class="empty">Nothing here yet. Give your first piece a title above.</p>
         {{end}}
     </main>
+    <script src="/static/htmx.min.js"></script>
 </body>
 </html>

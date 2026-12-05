@@ -114,23 +114,37 @@ func (s *server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
+	// From the index page with htmx: errors show under the form and
+	// success opens the piece. Without htmx: plain errors and a 303.
+	htmx := r.Header.Get("HX-Request") == "true"
+	fail := func(msg string, code int) {
+		if htmx {
+			fragmentErr(w, strings.ToUpper(msg[:1])+msg[1:]+".")
+			return
+		}
+		http.Error(w, msg, code)
+	}
 	title := strings.TrimSpace(r.PostFormValue("title"))
 	if len(title) > 200 {
-		http.Error(w, "title too long", http.StatusBadRequest)
+		fail("title too long", http.StatusBadRequest)
 		return
 	}
 	slug := slugify(title)
 	if slug == "" {
-		http.Error(w, "give the piece a title with some letters or numbers", http.StatusBadRequest)
+		fail("give the piece a title with some letters or numbers", http.StatusBadRequest)
 		return
 	}
 	if _, err := s.cfg.Store.Load(slug); err == nil {
-		http.Error(w, "a project with that name already exists", http.StatusConflict)
+		fail("a project with that name already exists", http.StatusConflict)
 		return
 	}
 	if err := s.cfg.Store.Create(slug, title); err != nil {
 		log.Printf("create %s: %v", slug, err)
-		http.Error(w, "could not create project", http.StatusInternalServerError)
+		fail("could not create project", http.StatusInternalServerError)
+		return
+	}
+	if htmx {
+		w.Header().Set("HX-Redirect", "/article?slug="+slug)
 		return
 	}
 	http.Redirect(w, r, "/article?slug="+slug, http.StatusSeeOther)
@@ -184,11 +198,8 @@ func (s *server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	default:
 		msg = "Saved."
 	}
-	reload := 2
-	if quiet {
-		reload = 0
-	}
-	fragmentOK(w, msg, reload)
+	_ = quiet // autosave and explicit saves answer the same way now
+	fragmentOK(w, msg)
 }
 
 func (s *server) handlePreview(w http.ResponseWriter, r *http.Request) {
@@ -484,7 +495,8 @@ func (s *server) handleChatReset(w http.ResponseWriter, r *http.Request) {
 		fragmentErr(w, "Reset failed.")
 		return
 	}
-	fragmentOK(w, "Chat thread reset.", 2)
+	fragmentOK(w, "Chat thread reset.")
+	s.writeRegions(w, s.editorData(slug), editorRegionsAfterChatReset...)
 }
 
 // --- sources ---------------------------------------------------------
@@ -502,12 +514,39 @@ func (s *server) handleRemoveSource(w http.ResponseWriter, r *http.Request) {
 	if err := s.cfg.Store.RemoveSource(slug, strings.TrimSpace(r.PostFormValue("name"))); err != nil {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, store.ErrNotFound) {
 			fragmentErr(w, "That source is already gone.")
+			s.writeRegions(w, s.editorData(slug), editorRegionsAfterSources...)
 			return
 		}
 		fragmentErr(w, "Remove failed: "+errClause(err))
 		return
 	}
-	fragmentOK(w, "Source removed.", 1)
+	fragmentOK(w, "Source removed.")
+	s.writeRegions(w, s.editorData(slug), editorRegionsAfterSources...)
+}
+
+// Regions of the editor page (article.html {{define}}s) an action can
+// update in place, sent as out-of-band swaps like the voice page's.
+var (
+	editorRegionsAfterSources   = []string{"sources-list", "sources-badge", "status-counts"}
+	editorRegionsAfterChatReset = []string{"chat-messages", "chat-badge", "status-counts"}
+)
+
+// editorData is what the editor's regions render from: the piece's
+// sources and chat turns (only counted, not rendered).
+func (s *server) editorData(slug string) map[string]any {
+	sources, err := s.cfg.Store.Sources(slug)
+	if err != nil {
+		log.Printf("editor: sources %s: %v", slug, err)
+	}
+	turns, err := s.cfg.Store.Chat(slug)
+	if err != nil {
+		log.Printf("editor: chat %s: %v", slug, err)
+	}
+	bubbles := make([]chatBubble, 0, len(turns))
+	for _, t := range turns {
+		bubbles = append(bubbles, chatBubble{Role: t.Role, At: t.At, Content: t.Content})
+	}
+	return map[string]any{"Slug": slug, "Sources": sources, "ChatBubbles": bubbles, "OOB": false}
 }
 
 // --- attachments -----------------------------------------------------

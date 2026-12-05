@@ -1370,6 +1370,23 @@
         }
         .history-preview-body .diff-summary .add-count { color: #14532d; font-weight: 700; }
         .history-preview-body .diff-summary .rm-count  { color: #7f1d1d; font-weight: 700; }
+        .tab-badge[hidden] { display: none; }
+        .toast {
+            position: fixed;
+            left: 50%;
+            bottom: var(--space-6);
+            transform: translateX(-50%);
+            max-width: min(32rem, calc(100vw - 2 * var(--space-4)));
+            padding: var(--space-3) var(--space-4);
+            background: var(--color-primary);
+            color: var(--color-text-light);
+            border-radius: var(--radius-md);
+            box-shadow: 0 8px 24px rgba(18, 44, 66, 0.25);
+            font-size: 0.92rem;
+            z-index: 50;
+        }
+        .toast[hidden] { display: none; }
+        #sources-result:empty { display: none; }
     </style>
 </head>
 <body>
@@ -1478,34 +1495,14 @@
             <div class="article-rightpane">
                 <div class="tab-bar">
                     <button type="button" class="tab active" data-tab="preview" title="Live Markdown preview of the editor on the left.">Preview</button>
-                    <button type="button" class="tab" data-tab="chat" title="Talk through the piece with the writing assistant. It sees your profile, tone samples, current draft, and the history of this conversation.">Chat{{if .ChatBubbles}} <span class="tab-badge">{{len .ChatBubbles}}</span>{{end}}</button>
-                    <button type="button" class="tab" data-tab="sources" title="Research sources attached to this article. URLs are fetched + summarised; text snippets get an LLM extract. Transform and Chat both see these as grounding context.">Sources{{if .Sources}} <span class="tab-badge">{{len .Sources}}</span>{{end}}</button>
+                    <button type="button" class="tab" data-tab="chat" title="Talk through the piece with the writing assistant. It sees your profile, tone samples, current draft, and the history of this conversation.">Chat {{template "chat-badge" .}}</button>
+                    <button type="button" class="tab" data-tab="sources" title="Research sources attached to this article. URLs are fetched + summarised; text snippets get an LLM extract. Transform and Chat both see these as grounding context.">Sources {{template "sources-badge" .}}</button>
                 </div>
                 <div class="tab-panel preview-panel active" id="tab-preview">
                     <div class="preview-body markdown-body" id="preview-body">{{.PreviewHTML}}</div>
                 </div>
                 <div class="tab-panel chat-panel" id="tab-chat">
-                    <div class="chat-messages" id="chat-messages">
-                        {{if .ChatBubbles}}
-                            {{range .ChatBubbles}}
-                            <div class="chat-bubble chat-{{.Role}}">
-                                <div class="bubble-meta">{{if eq .Role "user"}}You{{else}}Assistant{{end}} · {{.At.Format "Jan 2 15:04"}}</div>
-                                {{if eq .Role "user"}}
-                                <div class="bubble-content">{{.Content}}</div>
-                                {{else}}
-                                <div class="bubble-content markdown-body">{{.HTML}}</div>
-                                <div class="bubble-actions">
-                                    <button type="button" onclick="insertIntoDraft(this)" title="Append this reply to the editor on the left. Save remains a separate explicit step.">Insert into draft</button>
-                                    <button type="button" onclick="copyChatReply(this)" title="Copy this reply's Markdown to your clipboard.">Copy</button>
-                                    <textarea class="bubble-raw" hidden>{{.Content}}</textarea>
-                                </div>
-                                {{end}}
-                            </div>
-                            {{end}}
-                        {{else}}
-                            <div class="chat-empty">No conversation yet. Talk to the assistant about your draft. It sees your profile, tone, and current body. Don't ask it to draft prose; ask it to push back.</div>
-                        {{end}}
-                    </div>
+                    {{template "chat-messages" .}}
                     <form class="chat-input"
                           hx-post="/api/article-chat"
                           hx-include="#article-body, #article-slug"
@@ -1523,7 +1520,7 @@
                                     hx-include="#article-slug"
                                     hx-target="next .chat-reset-result"
                                     hx-swap="innerHTML"
-                                    hx-confirm="Reset chat thread? This deletes the conversation file. The page will reload."
+                                    hx-confirm="Reset chat thread? This deletes the conversation file."
                                     title="Wipe the chat thread for this article. Profile and tone samples are untouched.">Reset thread</button>
                             <span class="chat-reset-result"></span>
                             <span style="flex:1 1 auto;"></span>
@@ -1533,34 +1530,8 @@
                     </form>
                 </div>
                 <div class="tab-panel sources-panel" id="tab-sources">
-                    <div class="sources-list" id="sources-list">
-                        {{if .Sources}}
-                            {{range .Sources}}
-                            <div class="source-card">
-                                <div class="source-meta">
-                                    <span class="kind-pill">{{if .Kind}}{{.Kind}}{{else if .URL}}url{{else}}text{{end}}</span>
-                                    {{if .Model}}<span class="model-pill" title="Model that produced this extraction">{{.Model}}</span>{{end}}
-                                    {{if .Depth}}<span class="depth-pill{{if .DepthClamped}} clamped{{end}}" title="{{if .DepthClamped}}Requested depth was clamped because the chosen model has a lower output cap. Re-ingest with claude-best at the same depth to get the full extraction.{{else}}Depth budget used for this extraction{{end}}">{{.Depth}}{{if .DepthClamped}} (clamped){{end}}</span>{{end}}
-                                    Added {{.AddedAt.Format "Jan 2 15:04"}}
-                                </div>
-                                <div class="source-title">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}</div>
-                                {{if .Excerpt}}<div class="source-excerpt">{{.Excerpt}}</div>{{end}}
-                                <div class="source-actions">
-                                    <form hx-post="/api/remove-source"
-                                          hx-confirm="Remove this source? The summary file will be deleted; the original URL/text is unaffected."
-                                          hx-target=".add-result"
-                                          hx-swap="innerHTML">
-                                        <input type="hidden" name="slug" value="{{$.Slug}}">
-                                        <input type="hidden" name="name" value="{{.Name}}">
-                                        <button type="submit" class="source-remove" title="Delete this source. Transform and Chat will no longer see it.">Remove</button>
-                                    </form>
-                                </div>
-                            </div>
-                            {{end}}
-                        {{else}}
-                            <div class="sources-empty">No sources attached. Add a URL (HTML page or PDF), paste text, or upload a PDF below — PDFs include table and chart extraction. Sources are summarised and fed into Transform + Chat as grounding context.</div>
-                        {{end}}
-                    </div>
+                    <div id="sources-result" aria-live="polite"></div>
+                    {{template "sources-list" .}}
                     <div class="sources-add">
                         <div class="kind-tabs">
                             <button type="button" class="kind-tab active" data-kind="url" title="Fetch a web page or PDF (through forager, which refuses private and internal addresses). Pages: the extracted text goes to the model you pick. PDFs are detected by their content and sent whole to the model you pick — with claude-best, tables and charts are transcribed as Markdown into the source file (roughly $0.10–0.20 per PDF).">URL</button>
@@ -1594,7 +1565,7 @@
                               hx-post="/api/add-source"
                               hx-target="find .add-result"
                               hx-swap="innerHTML"
-                              hx-on::after-request="if (event.detail.successful) { this.querySelector('input[name=url]').value=''; this.querySelector('input[name=title]').value=''; }">
+                              hx-on::after-request="if (event.detail.successful &amp;&amp; event.detail.xhr.responseText.indexOf('form-result err') &lt; 0) { this.querySelector('input[name=url]').value=''; this.querySelector('input[name=title]').value=''; }">
                             <input type="hidden" name="slug" value="{{.Slug}}">
                             <input type="hidden" name="kind" value="url">
                             <input type="url" name="url" placeholder="https://… (HTML page or PDF)" required title="Full URL. Redirects followed (max 5). HTML pages: up to 64 KB of text sent to the chosen model. PDFs: up to 30 MB of binary sent to the chosen model for full extraction including tables and chart data.">
@@ -1610,7 +1581,7 @@
                               hx-post="/api/add-source"
                               hx-target="find .add-result"
                               hx-swap="innerHTML"
-                              hx-on::after-request="if (event.detail.successful) { this.querySelector('textarea[name=text]').value=''; this.querySelector('input[name=title]').value=''; this.querySelector('input[name=url]').value=''; }">
+                              hx-on::after-request="if (event.detail.successful &amp;&amp; event.detail.xhr.responseText.indexOf('form-result err') &lt; 0) { this.querySelector('textarea[name=text]').value=''; this.querySelector('input[name=title]').value=''; this.querySelector('input[name=url]').value=''; }">
                             <input type="hidden" name="slug" value="{{.Slug}}">
                             <input type="hidden" name="kind" value="text">
                             <input type="url" name="url" placeholder="Optional source URL (where the text came from)">
@@ -1628,7 +1599,7 @@
                               hx-encoding="multipart/form-data"
                               hx-target="find .add-result"
                               hx-swap="innerHTML"
-                              hx-on::after-request="if (event.detail.successful) { this.querySelector('input[name=pdf]').value=''; this.querySelector('input[name=title]').value=''; }">
+                              hx-on::after-request="if (event.detail.successful &amp;&amp; event.detail.xhr.responseText.indexOf('form-result err') &lt; 0) { this.querySelector('input[name=pdf]').value=''; this.querySelector('input[name=title]').value=''; }">
                             <input type="hidden" name="slug" value="{{.Slug}}">
                             <input type="hidden" name="kind" value="pdf">
                             <input type="file" name="pdf" accept="application/pdf,.pdf" required title="A PDF up to 30 MB. Only the extract is saved, not the file.">
@@ -1683,8 +1654,7 @@
             </div>
             <div class="statusbar-mid">
                 <span id="word-count">0 words · ~0 min read</span>
-                {{if .Sources}}<span class="statusbar-sep">·</span><span title="Number of sources attached to this article. Sources are visible to Chat + Transform on every call.">{{len .Sources}} source{{if ne (len .Sources) 1}}s{{end}}</span>{{end}}
-                {{if .ChatBubbles}}<span class="statusbar-sep">·</span><span title="Turns in the chat thread for this article.">{{len .ChatBubbles}} chat turn{{if ne (len .ChatBubbles) 1}}s{{end}}</span>{{end}}
+                {{template "status-counts" .}}
             </div>
             <div class="statusbar-right">
                 <span class="statusbar-model" title="Model used for Transform and Chat.">{{model}}</span>
@@ -2567,10 +2537,18 @@
                 }
             }
 
+            // Short confirmations (copied, inserted, restored...) in a
+            // bar at the bottom of the screen. They used to go into the
+            // save button's result slot, which is hidden, so nobody saw
+            // them.
+            let toastTimer = null;
             function toast(message) {
-                const el = document.querySelector('.save-result');
-                el.innerHTML = '<span class="form-result ok">' + message + '</span>';
-                setTimeout(function() { el.innerHTML = ''; }, 4000);
+                const el = document.getElementById('toast');
+                if (!el) return;
+                el.textContent = message;
+                el.hidden = false;
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(function() { el.hidden = true; }, 4000);
             }
 
             // Accept: pull the polished raw markdown out of its hidden
@@ -2739,8 +2717,17 @@
                 const raw = btn.parentElement.querySelector('.bubble-raw');
                 if (!raw) return;
                 const sep = ta.value && !ta.value.endsWith('\n\n') ? '\n\n' : '';
+                const start = ta.value.length + sep.length;
                 ta.value = ta.value + sep + raw.value + '\n';
                 ta.dispatchEvent(new Event('input', { bubbles: true }));
+                // Show where it went: select it and scroll the editor to
+                // it (on a phone the editor sits above the chat).
+                ta.focus({ preventScroll: true });
+                ta.setSelectionRange(start, ta.value.length);
+                ta.scrollTop = ta.scrollHeight;
+                if (window.matchMedia('(max-width: 900px)').matches) {
+                    ta.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                }
                 toast('Reply inserted into draft. Click Save when ready.');
             };
 
@@ -2931,6 +2918,15 @@
                 const msgList = document.getElementById('chat-messages');
                 const placeholder = msgList ? msgList.querySelector('.chat-thinking-bubble') : null;
 
+                const modelErr = event.detail && event.detail.xhr &&
+                    event.detail.xhr.responseText.indexOf('chat-error') >= 0;
+                if (event.detail && event.detail.successful && modelErr) {
+                    // The answer is an error bubble: keep the message
+                    // and images so a retry is one click.
+                    if (placeholder) placeholder.remove();
+                    scrollChatToBottom();
+                    return;
+                }
                 if (event.detail && event.detail.successful) {
                     if (placeholder) placeholder.remove();
                     const inputTa = form.querySelector('textarea[name=message]');
@@ -3063,5 +3059,62 @@
         </details>
     </section>
     {{end}}
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+{{define "chat-badge"}}<span class="tab-badge" id="chat-badge"{{if .OOB}} hx-swap-oob="true"{{end}}{{if not .ChatBubbles}} hidden{{end}}>{{len .ChatBubbles}}</span>{{end}}
+{{define "sources-badge"}}<span class="tab-badge" id="sources-badge"{{if .OOB}} hx-swap-oob="true"{{end}}{{if not .Sources}} hidden{{end}}>{{len .Sources}}</span>{{end}}
+{{define "status-counts"}}<span id="status-counts"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Sources}}<span class="statusbar-sep">·</span><span title="Number of sources attached to this article. Sources are visible to Chat + Transform on every call.">{{len .Sources}} source{{if ne (len .Sources) 1}}s{{end}}</span>{{end}}{{if .ChatBubbles}}<span class="statusbar-sep">·</span><span title="Turns in the chat thread for this article.">{{len .ChatBubbles}} chat turn{{if ne (len .ChatBubbles) 1}}s{{end}}</span>{{end}}</span>{{end}}
+{{define "chat-messages"}}
+                    <div class="chat-messages" id="chat-messages"{{if .OOB}} hx-swap-oob="true"{{end}}>
+                        {{if .ChatBubbles}}
+                            {{range .ChatBubbles}}
+                            <div class="chat-bubble chat-{{.Role}}">
+                                <div class="bubble-meta">{{if eq .Role "user"}}You{{else}}Assistant{{end}} · {{.At.Format "Jan 2 15:04"}}</div>
+                                {{if eq .Role "user"}}
+                                <div class="bubble-content">{{.Content}}</div>
+                                {{else}}
+                                <div class="bubble-content markdown-body">{{.HTML}}</div>
+                                <div class="bubble-actions">
+                                    <button type="button" onclick="insertIntoDraft(this)" title="Append this reply to the editor on the left. Save remains a separate explicit step.">Insert into draft</button>
+                                    <button type="button" onclick="copyChatReply(this)" title="Copy this reply's Markdown to your clipboard.">Copy</button>
+                                    <textarea class="bubble-raw" hidden>{{.Content}}</textarea>
+                                </div>
+                                {{end}}
+                            </div>
+                            {{end}}
+                        {{else}}
+                            <div class="chat-empty">No conversation yet. Talk to the assistant about your draft. It sees your profile, tone, and current body. Don't ask it to draft prose; ask it to push back.</div>
+                        {{end}}
+                    </div>
+{{end}}
+{{define "sources-list"}}
+                    <div class="sources-list" id="sources-list"{{if .OOB}} hx-swap-oob="true"{{end}}>
+                        {{if .Sources}}
+                            {{range .Sources}}
+                            <div class="source-card">
+                                <div class="source-meta">
+                                    <span class="kind-pill">{{if .Kind}}{{.Kind}}{{else if .URL}}url{{else}}text{{end}}</span>
+                                    {{if .Model}}<span class="model-pill" title="Model that produced this extraction">{{.Model}}</span>{{end}}
+                                    {{if .Depth}}<span class="depth-pill{{if .DepthClamped}} clamped{{end}}" title="{{if .DepthClamped}}Requested depth was clamped because the chosen model has a lower output cap. Re-ingest with claude-best at the same depth to get the full extraction.{{else}}Depth budget used for this extraction{{end}}">{{.Depth}}{{if .DepthClamped}} (clamped){{end}}</span>{{end}}
+                                    Added {{.AddedAt.Format "Jan 2 15:04"}}
+                                </div>
+                                <div class="source-title">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}</div>
+                                {{if .Excerpt}}<div class="source-excerpt">{{.Excerpt}}</div>{{end}}
+                                <div class="source-actions">
+                                    <form hx-post="/api/remove-source"
+                                          hx-confirm="Remove this source? The summary file will be deleted; the original URL/text is unaffected."
+                                          hx-target="#sources-result"
+                                          hx-swap="innerHTML">
+                                        <input type="hidden" name="slug" value="{{$.Slug}}">
+                                        <input type="hidden" name="name" value="{{.Name}}">
+                                        <button type="submit" class="source-remove" title="Delete this source. Transform and Chat will no longer see it.">Remove</button>
+                                    </form>
+                                </div>
+                            </div>
+                            {{end}}
+                        {{else}}
+                            <div class="sources-empty">No sources attached. Add a URL (HTML page or PDF), paste text, or upload a PDF below — PDFs include table and chart extraction. Sources are summarised and fed into Transform + Chat as grounding context.</div>
+                        {{end}}
+                    </div>
+{{end}}
 </body>
 </html>
