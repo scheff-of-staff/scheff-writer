@@ -1,0 +1,70 @@
+/* site.css: rules every page shares. Each page links it after its own
+   <style>, so on equal specificity these win. Most of it is phone fit:
+   a header that wraps, long text that wraps, fields iOS won't zoom
+   into, and touch targets of at least 44px (WCAG 2.5.5). */
+
+/* ---- Every width ------------------------------------------------- */
+
+/* Long URLs in previews, chat replies and sources wrap; wide tables
+   scroll inside their pane instead of widening it. */
+.markdown-body, .source-title, .source-excerpt, .project-slug, .piece .ref {
+    overflow-wrap: anywhere;
+}
+.markdown-body table { display: block; max-width: 100%; overflow-x: auto; }
+.markdown-body pre { max-width: 100%; overflow-x: auto; }
+.markdown-body img { max-width: 100%; height: auto; }
+
+/* Rows next to an Add button wrap, so an error or "Paste manually →"
+   isn't squeezed. */
+.article-toolbar .actions, .sources-add form > div, .polished-actions { flex-wrap: wrap; }
+
+/* ---- Tablets and phones: editor and side pane stacked ------------ */
+
+@media (max-width: 900px) {
+    /* The side pane gets a fixed height so chat and sources scroll
+       inside it and the chat box stays at its bottom. */
+    .article-rightpane { height: 85dvh; }
+}
+
+/* ---- Phones ------------------------------------------------------ */
+
+@media (max-width: 700px) {
+    /* Header: logo and name on one line, the nav wraps below it. */
+    header.site { flex-wrap: wrap; padding: var(--space-3) var(--space-4); row-gap: 0; }
+    header.site nav { margin-left: 0; width: 100%; flex-wrap: wrap; column-gap: var(--space-4); row-gap: 0; align-items: center; }
+    header.site nav a { display: inline-block; padding: 11px 0; white-space: nowrap; }
+    header.site nav button { min-height: 44px; white-space: nowrap; }
+    main { padding-left: var(--space-3); padding-right: var(--space-3); }
+
+    /* iOS Safari zooms the page into any field under 16px, including
+       the draft itself. The pages size their fields with class
+       selectors, so this floor has to override all of them. */
+    input, select, textarea { font-size: 16px !important; }
+
+    /* Export ▾ and ⋯ open from the left edge of their button; anchored
+       right they ran off the left side of the screen. */
+    .article-toolbar .menu { left: 0; right: auto; max-width: calc(100vw - 2 * var(--space-4)); }
+
+    /* The status bar scrolls with the page instead of pinning two rows. */
+    .article-statusbar { position: static; }
+
+    /* Touch targets. */
+    .md-toolbar button, .tab-bar button.tab, .chat-input button.send, .chat-input .chat-reset,
+    .chat-bubble .bubble-actions button, .sources-add .kind-tab, .sources-add button.add,
+    .source-card button.source-remove, .polished-actions button, .history-close,
+    .history-list button, .decide button, form.remove button, .new button,
+    main.card button, .draftbar button, .card button, button.go {
+        min-height: 44px;
+    }
+    .md-toolbar button, .history-close, .chat-input .chat-attach-thumb .thumb-remove { min-width: 44px; }
+    .chat-input .chat-attach-thumb .thumb-remove { min-height: 44px; }
+    .history-close { font-size: 1.5rem; }
+
+    /* Transform result: Discard no longer sits under the × button. */
+    .polished-header { padding-right: 3rem; }
+
+    /* History: the list stacks above the preview (this media block in
+       the page came before the base rule and lost to it). */
+    .history-body { grid-template-columns: 1fr; }
+    .history-listcol { max-height: 40vh; border-right: none; border-bottom: 1px solid var(--color-border); }
+}

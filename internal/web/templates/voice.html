@@ -229,6 +229,7 @@
             .compare { grid-template-columns: 1fr; }
         }
     </style>
+    <link rel="stylesheet" href="/static/site.css">
 </head>
 <body>
     <header class="site">
@@ -351,7 +352,7 @@
                     <span class="tag">{{.Origin}}</span>
                     {{if .Clear}}<span class="status clear">Clear</span>{{else}}<span class="status check">{{len .Pending}} to check</span>{{end}}
                     <span class="meta" title="{{.Gathered.Format "2006-01-02 15:04"}}">{{.Size}}</span>
-                    <form class="remove" hx-post="/api/voice/remove" hx-swap="none">
+                    <form class="remove" hx-post="/api/voice/remove" hx-swap="none" hx-confirm="Remove this piece from the voice samples?">
                         <input type="hidden" name="id" value="{{.ID}}">
                         <button type="submit">Remove</button>
                     </form>
