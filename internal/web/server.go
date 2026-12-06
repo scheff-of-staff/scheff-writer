@@ -216,14 +216,9 @@ func (s *server) render(w http.ResponseWriter, name string, data any) {
 
 // fragmentOK writes the small result fragment the editor's htmx forms
 // expect. reloadSec > 0 reloads the page after that many seconds.
-func fragmentOK(w http.ResponseWriter, html string, reloadSec int) {
+func fragmentOK(w http.ResponseWriter, html string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if reloadSec <= 0 {
-		_, _ = fmt.Fprintf(w, `<div class="form-result ok">%s</div>`, html)
-		return
-	}
-	_, _ = fmt.Fprintf(w, `<div class="form-result ok">%s</div>
-<script>setTimeout(function(){ window.location.reload(); }, %d000);</script>`, html, reloadSec)
+	_, _ = fmt.Fprintf(w, `<div class="form-result ok">%s</div>`, html)
 }
 
 // fragmentErr reports a failure inline. Status stays 200 so htmx swaps

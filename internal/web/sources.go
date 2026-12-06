@@ -154,7 +154,8 @@ func (s *server) handleAddSource(w http.ResponseWriter, r *http.Request) {
 	log.Printf("add-source %s: %s kind=%s model=%s depth=%s clamped=%t text_bytes=%d pdf_bytes=%d in=%d out=%d ms=%d",
 		f.slug, name, kind, ex.Model, ex.Depth, ex.DepthClamped, len(req.Text), len(req.PDF),
 		ex.InputTokens, ex.OutputTokens, ex.Elapsed.Milliseconds())
-	fragmentOK(w, "Added source <strong>"+template.HTMLEscapeString(title)+"</strong>.", 2)
+	fragmentOK(w, "Added source <strong>"+template.HTMLEscapeString(title)+"</strong>.")
+	s.writeRegions(w, s.editorData(f.slug), editorRegionsAfterSources...)
 }
 
 // readSourceForm reads either the url/text form (urlencoded) or the
