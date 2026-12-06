@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -172,6 +173,7 @@ func (c *Client) Transform(ctx context.Context, req TransformRequest) (*Transfor
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			PromptTokens     int `json:"prompt_tokens"`
@@ -186,7 +188,7 @@ func (c *Client) Transform(ctx context.Context, req TransformRequest) (*Transfor
 	}
 	polished := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	if polished == "" {
-		return nil, errors.New("model returned empty polished output")
+		return nil, emptyAnswer("polished output", parsed.Choices[0].FinishReason)
 	}
 	return &TransformResult{
 		Polished:     polished,
@@ -488,6 +490,7 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResult, error)
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			PromptTokens     int `json:"prompt_tokens"`
@@ -502,7 +505,7 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResult, error)
 	}
 	reply := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	if reply == "" {
-		return nil, errors.New("model returned empty reply")
+		return nil, emptyAnswer("reply", parsed.Choices[0].FinishReason)
 	}
 	return &ChatResult{
 		Reply:        reply,
@@ -609,4 +612,25 @@ Use the chat history to maintain continuity across turns.`)
 	}
 
 	return b.String(), bd
+}
+
+// finishReasonRe is what a stop reason looks like ("stop", "length",
+// "content_filter"); anything else from the model isn't repeated.
+var finishReasonRe = regexp.MustCompile(`^[a-z_]{1,32}$`)
+
+// emptyAnswer explains an empty answer by the model's stop reason, so
+// the operator can act on it: a declined thread can be reset, a
+// length stop means less input. No ": " in the text: the web layer
+// shows only the part before the first one (errClause).
+func emptyAnswer(what, reason string) error {
+	switch {
+	case reason == "content_filter" || reason == "refusal":
+		return fmt.Errorf("model returned an empty %s (it declined to answer; in a chat, Reset thread starts afresh)", what)
+	case reason == "length":
+		return fmt.Errorf("model returned an empty %s (it hit its length limit before writing any text)", what)
+	case finishReasonRe.MatchString(reason) && reason != "stop":
+		return fmt.Errorf("model returned an empty %s (stop reason %s)", what, reason)
+	default:
+		return fmt.Errorf("model returned an empty %s", what)
+	}
 }
