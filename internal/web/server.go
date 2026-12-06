@@ -126,6 +126,15 @@ func New(cfg Config) (http.Handler, error) {
 	funcs := template.FuncMap{
 		"add":     func(a, b int) int { return a + b },
 		"homeURL": func() string { return cfg.HomeURL },
+		// hubURL is a page on the hub (Scheff of Staff): "" for the
+		// dashboard, "projects" for the project list. Empty when
+		// HomeURL isn't set.
+		"hubURL": func(path string) string {
+			if cfg.HomeURL == "" {
+				return ""
+			}
+			return strings.TrimRight(cfg.HomeURL, "/") + "/" + path
+		},
 		"model": func() string {
 			if cfg.LLM.Model == "" {
 				return "the model"

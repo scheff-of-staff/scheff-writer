@@ -18,6 +18,26 @@
    isn't squeezed. */
 .article-toolbar .actions, .sources-add form > div, .polished-actions { flex-wrap: wrap; }
 
+/* Scrolling inside a pane stops at its edge instead of moving the
+   page (which took the header and its links out of view). */
+.article-editor textarea, .preview-body, .chat-messages, .sources-list,
+.history-list, .history-preview-body, .polished-content {
+    overscroll-behavior: contain;
+}
+
+/* ---- Laptops: the editor fills the window ------------------------ */
+
+/* The page itself never scrolls, so the header (All pieces, Project
+   page, Dashboard, Projects) stays on screen; the panes scroll. The
+   old height, 100vh - 160px, left the page ~70px taller than the
+   window. */
+@media (min-width: 901px) {
+    body.editor-page { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    body.editor-page > main { flex: 1 1 auto; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+    body.editor-page .article-workspace { flex: 1 1 auto; height: auto; min-height: 0; }
+    body.editor-page .article-statusbar { flex: 0 0 auto; }
+}
+
 /* ---- Tablets and phones: editor and side pane stacked ------------ */
 
 @media (max-width: 900px) {

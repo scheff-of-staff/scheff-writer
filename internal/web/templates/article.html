@@ -1390,14 +1390,14 @@
     </style>
     <link rel="stylesheet" href="/static/site.css">
 </head>
-<body>
+<body class="editor-page">
     <header class="site">
         <img class="logo" src="/static/logo.png" alt="">
         <h1>Scheff Writer</h1>
         <nav>
             <a href="/">All pieces</a>
             {{with projectURL .Slug}}<a href="{{.}}">Project page ↗</a>{{end}}
-            {{if homeURL}}<a href="{{homeURL}}">Scheff ↗</a>{{end}}
+            {{if homeURL}}<a href="{{hubURL ""}}">Dashboard ↗</a><a href="{{hubURL "projects"}}">Projects ↗</a>{{end}}
         </nav>
     </header>
     <main>
