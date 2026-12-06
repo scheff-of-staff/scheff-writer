@@ -34,7 +34,7 @@ As a container:
 docker run --rm -p 127.0.0.1:8445:8445 \
   -e WRITER_ROOT=/data -e WRITER_TOKEN="$(openssl rand -hex 24)" \
   -e WRITER_LLM_URL=... -e WRITER_LLM_KEY=... -e WRITER_MODEL=... \
-  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.6.0
+  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.6.1
 ```
 
 The container runs as a non-root user; give it a uid that can write
