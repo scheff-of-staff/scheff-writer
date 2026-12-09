@@ -64,6 +64,9 @@ func (s *server) handleAddSource(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if s.refuseCoding(w, f.slug, fragmentErr) {
+		return
+	}
 	if err := s.validateSource(f); err != nil {
 		fragmentErr(w, err.Error())
 		return

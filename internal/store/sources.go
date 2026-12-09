@@ -102,6 +102,9 @@ func (s *Store) Source(slug, name string) (*Source, error) {
 
 // AddSource writes a new source file and returns its name.
 func (s *Store) AddSource(slug string, ns NewSource) (string, error) {
+	if err := s.refuseCoding(slug); err != nil {
+		return "", err
+	}
 	kind := ns.Kind
 	switch kind {
 	case "url", "text", "pdf":
@@ -141,6 +144,9 @@ func (s *Store) AddSource(slug string, ns NewSource) (string, error) {
 
 // RemoveSource deletes a source (no-op if already gone).
 func (s *Store) RemoveSource(slug, name string) error {
+	if err := s.refuseCoding(slug); err != nil {
+		return err
+	}
 	if !sourceNameRe.MatchString(name) {
 		return errors.New("invalid source name")
 	}

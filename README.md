@@ -209,6 +209,7 @@ Errors return `{"error": "…"}`:
 | 400 | Invalid JSON, unknown field, missing or oversized message, bad slug, model not allowed |
 | 401 | Missing or wrong API token |
 | 404 | No such project |
+| 409 | The project is a coding task (`kind: coding`), which isn't edited in the writer |
 | 413 | Body over 1 MiB |
 | 415 | Content type is not `application/json` |
 | 429 | More than `WRITER_API_MAX_CONCURRENT` calls in flight (`Retry-After` is set) |
@@ -288,6 +289,13 @@ Rules the store enforces:
   bytes within a minute is skipped, so autosave doesn't flood history.
 - **Scoped writes.** Slugs and file names are validated and every path
   is re-checked after cleaning to stay inside the project's own files.
+- **Coding tasks are read-only.** A project with `kind: coding` is a
+  task for Scheff of Staff's coding agent, not a piece: its request is
+  the record of what the agent ran, and its folder holds the agent's
+  run record. Every write to one (body, status, chat, sources,
+  attachments) is refused, before any model call. The project list
+  leaves it out, and its editor URL goes to its page on the hub
+  (`WRITER_PROJECT_URL`), or answers 409 when that isn't set.
 - **Images are checked by content,** not just declared type (PNG,
   JPEG, WebP, GIF; 10 MB max).
 - **Gathered voice pieces are capped:** 64 KB of text each, 50 in all.

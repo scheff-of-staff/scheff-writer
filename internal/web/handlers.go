@@ -40,6 +40,9 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	order := []string{"active", "paused", "done", "archived"}
 	byStatus := map[string][]store.ProjectMeta{}
 	for _, p := range list {
+		if strings.EqualFold(p.Kind, "coding") {
+			continue // a task for the coding agent, not a piece (coding.go)
+		}
 		st := p.Status
 		if !store.ProjectStatuses[st] {
 			st = "active"
@@ -47,12 +50,14 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		byStatus[st] = append(byStatus[st], p)
 	}
 	var groups []statusGroup
+	shown := 0
 	for _, st := range order {
 		if len(byStatus[st]) > 0 {
 			groups = append(groups, statusGroup{Label: strings.ToUpper(st[:1]) + st[1:], Projects: byStatus[st]})
+			shown += len(byStatus[st])
 		}
 	}
-	s.render(w, "index.html", map[string]any{"Groups": groups, "Count": len(list), "Auth": s.cfg.Token != ""})
+	s.render(w, "index.html", map[string]any{"Groups": groups, "Count": shown, "Auth": s.cfg.Token != ""})
 }
 
 type chatBubble struct {
@@ -74,6 +79,14 @@ func (s *server) handleArticle(w http.ResponseWriter, r *http.Request) {
 			log.Printf("article: load %s: %v", slug, err)
 		}
 		http.Error(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if s.cfg.Store.IsCoding(slug) {
+		if s.cfg.ProjectURL != "" {
+			http.Redirect(w, r, s.cfg.ProjectURL+slug, http.StatusSeeOther)
+			return
+		}
+		plainConflict(w, codingTaskMsg)
 		return
 	}
 	preview, err := render.MarkdownForArticle(p.Editable, slug)
@@ -158,6 +171,9 @@ func (s *server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	slug, ok := formSlug(r)
 	if !ok {
 		fragmentErr(w, "Invalid project slug.")
+		return
+	}
+	if s.refuseCoding(w, slug, fragmentErr) {
 		return
 	}
 	status := strings.ToLower(strings.TrimSpace(r.PostFormValue("status")))
@@ -277,6 +293,9 @@ func (s *server) handleTransform(w http.ResponseWriter, r *http.Request) {
 	slug, ok := formSlug(r)
 	if !ok {
 		http.Error(w, "invalid project slug", http.StatusBadRequest)
+		return
+	}
+	if s.refuseCoding(w, slug, fragmentErr) {
 		return
 	}
 	draft := r.PostFormValue("body")
@@ -405,6 +424,9 @@ func (s *server) handleChat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid project slug", http.StatusBadRequest)
 		return
 	}
+	if s.refuseCoding(w, slug, chatError) {
+		return
+	}
 	msg := strings.TrimSpace(r.PostFormValue("message"))
 	if msg == "" {
 		chatError(w, "Type a message first.")
@@ -490,6 +512,9 @@ func (s *server) handleChatReset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid project slug", http.StatusBadRequest)
 		return
 	}
+	if s.refuseCoding(w, slug, fragmentErr) {
+		return
+	}
 	if err := s.cfg.Store.ResetChat(slug); err != nil {
 		log.Printf("chat reset %s: %v", slug, err)
 		fragmentErr(w, "Reset failed.")
@@ -509,6 +534,9 @@ func (s *server) handleRemoveSource(w http.ResponseWriter, r *http.Request) {
 	slug, ok := formSlug(r)
 	if !ok {
 		fragmentErr(w, "Invalid project slug.")
+		return
+	}
+	if s.refuseCoding(w, slug, fragmentErr) {
 		return
 	}
 	if err := s.cfg.Store.RemoveSource(slug, strings.TrimSpace(r.PostFormValue("name"))); err != nil {
@@ -560,6 +588,9 @@ func (s *server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	slug, ok := formSlug(r)
 	if !ok {
 		http.Error(w, "invalid project slug", http.StatusBadRequest)
+		return
+	}
+	if s.refuseCoding(w, slug, plainConflict) {
 		return
 	}
 	f, _, err := r.FormFile("image")
