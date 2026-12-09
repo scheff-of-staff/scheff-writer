@@ -97,6 +97,10 @@ func (s *server) handleAPIChat(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid project slug")
 		return
 	}
+	if s.cfg.Store.IsCoding(slug) {
+		apiError(w, http.StatusConflict, codingTaskMsg)
+		return
+	}
 	var in apiChatRequest
 	if !decodeJSONBody(w, r, &in) {
 		return

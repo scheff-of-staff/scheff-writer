@@ -64,6 +64,9 @@ func ParseChat(body string) []ChatTurn {
 // AppendChat adds a user + assistant pair, creating chat.md if
 // needed. Timestamps are generated here, never taken from a client.
 func (s *Store) AppendChat(slug, user, assistant string) error {
+	if err := s.refuseCoding(slug); err != nil {
+		return err
+	}
 	user, assistant = strings.TrimSpace(user), strings.TrimSpace(assistant)
 	if user == "" || assistant == "" {
 		return errors.New("both user and assistant messages are required")
@@ -90,6 +93,9 @@ func (s *Store) AppendChat(slug, user, assistant string) error {
 
 // ResetChat deletes the thread (no-op if absent).
 func (s *Store) ResetChat(slug string) error {
+	if err := s.refuseCoding(slug); err != nil {
+		return err
+	}
 	p, err := s.projectFile(slug, ".", "chat.md")
 	if err != nil {
 		return err

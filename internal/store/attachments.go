@@ -22,6 +22,9 @@ var mimeExt = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/
 // against the claimed type (so a script can't arrive as "image/png"),
 // and returns the generated filename.
 func (s *Store) SaveAttachment(slug, mimeType string, data []byte) (string, error) {
+	if err := s.refuseCoding(slug); err != nil {
+		return "", err
+	}
 	mimeType = strings.ToLower(mimeType)
 	ext, ok := mimeExt[mimeType]
 	if !ok {

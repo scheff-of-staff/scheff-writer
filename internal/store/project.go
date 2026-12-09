@@ -132,6 +132,9 @@ func (s *Store) Create(slug, title string) error {
 
 // SetStatus rewrites the coarse status.
 func (s *Store) SetStatus(slug, status string) error {
+	if err := s.refuseCoding(slug); err != nil {
+		return err
+	}
 	status = strings.ToLower(strings.TrimSpace(status))
 	if !ProjectStatuses[status] {
 		return fmt.Errorf("status must be one of active|done|paused|archived")
@@ -165,6 +168,9 @@ type SaveResult struct {
 // autosave re-save of unchanged text). source is "auto" or "manual".
 func (s *Store) SaveBody(slug, body, source string) (SaveResult, error) {
 	var res SaveResult
+	if err := s.refuseCoding(slug); err != nil {
+		return res, err
+	}
 	if len(body) > MaxBody {
 		return res, fmt.Errorf("body exceeds %d bytes", MaxBody)
 	}
