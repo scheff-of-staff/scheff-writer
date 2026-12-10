@@ -175,6 +175,44 @@ func TestLoginSetsCookieAndCookieAuthenticates(t *testing.T) {
 	}
 }
 
+func TestUsingTheSiteKeepsYouSignedIn(t *testing.T) {
+	// The cookie lasts 30 days from the last page you opened, not from
+	// sign-in: a phone in use never meets the sign-in page again.
+	e := newEnv(t)
+	signed := login(t, e.h, testToken, "/").Result().Cookies()[0]
+	get := func(path string, prep func(*http.Request)) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		prep(req)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := get("/article?slug=my-piece", func(r *http.Request) { r.AddCookie(signed) })
+	cookies := rec.Result().Cookies()
+	if rec.Code != 200 || len(cookies) != 1 {
+		t.Fatalf("page = %d, cookies %v", rec.Code, cookies)
+	}
+	c := cookies[0]
+	if c.Name != signed.Name || c.Value != signed.Value || c.MaxAge != 30*24*3600 {
+		t.Fatalf("renewed cookie = %+v", c)
+	}
+	if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || !c.Secure || c.Path != "/" {
+		t.Fatalf("renewed cookie flags wrong: %+v", c)
+	}
+	for name, prep := range map[string]func(*http.Request){
+		"no cookie":    func(*http.Request) {},
+		"wrong cookie": func(r *http.Request) { r.AddCookie(&http.Cookie{Name: signed.Name, Value: "nope"}) },
+		"bearer":       func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+testToken) },
+	} {
+		if got := get("/article?slug=my-piece", prep).Result().Cookies(); len(got) != 0 {
+			t.Errorf("%s: set %v", name, got)
+		}
+	}
+	if got := get("/static/htmx.min.js", func(r *http.Request) { r.AddCookie(signed) }).Result().Cookies(); len(got) != 0 {
+		t.Errorf("a static file renewed the cookie: %v", got)
+	}
+}
+
 func TestLoginWrongTokenRejected(t *testing.T) {
 	e := newEnv(t)
 	rec := login(t, e.h, "wrong", "/")
