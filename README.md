@@ -34,7 +34,7 @@ As a container:
 docker run --rm -p 127.0.0.1:8445:8445 \
   -e WRITER_ROOT=/data -e WRITER_TOKEN="$(openssl rand -hex 24)" \
   -e WRITER_LLM_URL=... -e WRITER_LLM_KEY=... -e WRITER_MODEL=... \
-  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.6.1
+  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.6.2
 ```
 
 The container runs as a non-root user; give it a uid that can write
@@ -136,7 +136,8 @@ not only asked for in the prompt) are planned separately. Design:
 - **Sign-in is required** unless `WRITER_ALLOW_NO_AUTH=1` is set
   explicitly. Browsers sign in once with the token and get an
   HttpOnly, SameSite=Strict, Secure cookie holding an HMAC of the
-  token, not the token itself. Other services send
+  token, not the token itself. It lasts 30 days from the last page
+  opened, so a browser in use stays signed in. Other services send
   `Authorization: Bearer <token>`.
 - **The JSON API has its own token** (`WRITER_API_TOKEN`). It is the
   only credential `/api/v1/` accepts, and it opens nothing else, so

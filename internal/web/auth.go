@@ -13,10 +13,15 @@ import (
 
 const sessionCookie = "writer_session"
 
+// sessionMaxAge: a browser stays signed in this long after the last page
+// it opened (every signed-in GET renews the cookie).
+const sessionMaxAge = 30 * 24 * 3600
+
 // auth gates every non-public route behind the shared token. Browsers
 // sign in once at /login and get an HttpOnly, SameSite=Strict cookie
-// holding an HMAC of the token (never the token itself); scripts and
-// other services send "Authorization: Bearer <token>".
+// holding an HMAC of the token (never the token itself), renewed while
+// they use the site; scripts and other services send
+// "Authorization: Bearer <token>".
 type auth struct {
 	token   string
 	session string // expected cookie value
@@ -47,10 +52,25 @@ func (a *auth) ok(r *http.Request) bool {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return equal(strings.TrimPrefix(h, "Bearer "), a.token)
 	}
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		return equal(c.Value, a.session)
-	}
-	return false
+	return a.cookieOK(r)
+}
+
+func (a *auth) cookieOK(r *http.Request) bool {
+	c, err := r.Cookie(sessionCookie)
+	return err == nil && a.session != "" && equal(c.Value, a.session)
+}
+
+// setSession sets (or renews) the browser's session cookie.
+func (a *auth) setSession(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    a.session,
+		Path:     "/",
+		MaxAge:   sessionMaxAge,
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 func public(path string) bool {
@@ -68,7 +88,17 @@ func (a *auth) middleware(next http.Handler) http.Handler {
 			apiError(w, http.StatusUnauthorized, "API token required")
 			return
 		}
-		if public(r.URL.Path) || a.ok(r) {
+		if public(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if a.ok(r) {
+			// A page opened with the cookie pushes its expiry out again,
+			// so a device in use stays signed in. The value never
+			// changes, so this grants nothing a held cookie doesn't.
+			if r.Method == http.MethodGet && r.Header.Get("Authorization") == "" && a.cookieOK(r) {
+				a.setSession(w)
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -117,15 +147,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "login.html", map[string]any{"Next": next, "Failed": true})
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    s.auth.session,
-		Path:     "/",
-		MaxAge:   30 * 24 * 3600,
-		HttpOnly: true,
-		Secure:   s.auth.secure,
-		SameSite: http.SameSiteStrictMode,
-	})
+	s.auth.setSession(w)
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
