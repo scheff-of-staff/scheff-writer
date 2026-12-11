@@ -2,7 +2,7 @@
 # Multi-stage: static binary on distroless, non-root. Configuration is
 # environment-only at run time; nothing secret is baked in.
 
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
