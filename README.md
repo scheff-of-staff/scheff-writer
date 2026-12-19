@@ -57,14 +57,15 @@ WRITER_TAILNET_NETWORK=172.30.245.0/29
 ```
 
 The login turns it on and then needs the other two; the writer refuses
-to start without them or on a proxy outside the network. In Docker, make that network its own small bridge with a fixed
-subnet and gateway, attach only the writer, publish the writer's port
-on the host's loopback for Serve, and give the network the highest
-`gw_priority` so the published port lands on it. Don't use a network
-other containers share: one of them could answer for its gateway. If
-the connection comes another way, the header is ignored and the
-sign-in page asks for the token as before. The login is compared
-without regard to case, and an RFC 2047 encoded value is decoded first.
+to start without them or on a proxy outside the network. In Docker,
+make that network its own small bridge with a fixed subnet and gateway,
+attach only the writer, publish the writer's port on the host's
+loopback for Serve, and give the network the highest `gw_priority` so
+the published port lands on it. Don't use a network other containers
+share: one of them could answer for its gateway. If the connection
+comes another way, the header is ignored and the sign-in page asks for
+the token as before. The login is compared without regard to case, and
+an RFC 2047 encoded value is decoded first.
 
 The login opens the pages and their actions, like the session cookie.
 It does not open `/api/v1/`, which takes `WRITER_API_TOKEN` only. Sign
