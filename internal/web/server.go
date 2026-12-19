@@ -2,7 +2,8 @@
 // editor page, and the small API the editor calls (save, preview,
 // Transform, chat, sources, attachments, revisions).
 //
-// Every request is authenticated (token cookie or bearer) unless the
+// Every request is authenticated (token cookie, bearer, or the
+// operator's tailnet login behind Tailscale Serve) unless the
 // operator explicitly opts out, and every state-changing request must
 // come from the writer's own pages (net/http CrossOriginProtection).
 // All file access goes through internal/store, which owns path scoping.
@@ -70,6 +71,11 @@ type Config struct {
 	// must differ from Token and be at least 16 characters. Empty
 	// leaves the API off.
 	APIToken string
+
+	// Tailnet lets the operator in by their tailnet login behind
+	// Tailscale Serve (tailnet.go). Zero = off.
+	Tailnet TailnetConfig
+
 	// APIModels lists the model aliases an API request may pick.
 	// The configured LLM model is always allowed; empty allows only it.
 	APIModels []string
@@ -104,6 +110,10 @@ func New(cfg Config) (http.Handler, error) {
 		if cfg.APIToken == cfg.Token {
 			return nil, errors.New("web: the API token must differ from the sign-in token")
 		}
+	}
+	tailnet, err := newTailnetID(cfg.Tailnet)
+	if err != nil {
+		return nil, err
 	}
 	if cfg.LLM == nil {
 		cfg.LLM = llm.New("", "", "")
@@ -154,6 +164,7 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	s.tpl = tpl
 	s.auth = newAuth(cfg.Token, !cfg.InsecureCookie)
+	s.auth.tailnet = tailnet
 	s.auth.apiToken = cfg.APIToken
 
 	mux := http.NewServeMux()
