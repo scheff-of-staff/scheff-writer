@@ -38,9 +38,8 @@ type tailnetID struct {
 // newTailnetID checks the config; nil means off.
 func newTailnetID(c TailnetConfig) (*tailnetID, error) {
 	if c.Login == "" {
-		if c.Proxy != "" || c.Network != "" {
-			return nil, errors.New("web: the tailnet proxy and network are set but the tailnet login is empty")
-		}
+		// Off. A host may pass its front network either way, so the
+		// proxy and network alone are not an error.
 		return nil, nil
 	}
 	if strings.ContainsAny(c.Login, " \t\r\n") {

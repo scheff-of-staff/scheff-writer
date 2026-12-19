@@ -87,7 +87,8 @@ func TestTailnetConfigChecks(t *testing.T) {
 		{"bad proxy", TailnetConfig{Login: testLogin, Proxy: "gateway", Network: testFront}, false},
 		{"bad network", TailnetConfig{Login: testLogin, Proxy: testProxy, Network: "10.9.0.0"}, false},
 		{"proxy outside network", TailnetConfig{Login: testLogin, Proxy: "10.9.1.1", Network: testFront}, false},
-		{"proxy and network without a login", TailnetConfig{Proxy: testProxy, Network: testFront}, false},
+		// A host may always pass its front network; the login turns it on.
+		{"proxy and network without a login", TailnetConfig{Proxy: testProxy, Network: testFront}, true},
 		{"login with spaces", TailnetConfig{Login: "a b@example.com", Proxy: testProxy, Network: testFront}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

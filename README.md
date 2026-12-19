@@ -56,8 +56,8 @@ WRITER_TAILNET_PROXY=172.30.245.1
 WRITER_TAILNET_NETWORK=172.30.245.0/29
 ```
 
-All three or none; the writer refuses to start on a proxy outside the
-network. In Docker, make that network its own small bridge with a fixed
+The login turns it on and then needs the other two; the writer refuses
+to start without them or on a proxy outside the network. In Docker, make that network its own small bridge with a fixed
 subnet and gateway, attach only the writer, publish the writer's port
 on the host's loopback for Serve, and give the network the highest
 `gw_priority` so the published port lands on it. Don't use a network
