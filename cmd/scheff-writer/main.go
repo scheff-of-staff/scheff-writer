@@ -93,6 +93,16 @@ func main() {
 		log.Fatalf("WRITER_VOICE_PATTERNS: %v", err)
 	}
 
+	tailnet := web.TailnetConfig{
+		Login:   os.Getenv("WRITER_TAILNET_LOGIN"),
+		Proxy:   os.Getenv("WRITER_TAILNET_PROXY"),
+		Network: os.Getenv("WRITER_TAILNET_NETWORK"),
+	}
+	if tailnet.Login != "" {
+		// The login itself stays out of the log.
+		log.Printf("tailnet login on: Serve's connections from %s on %s (WRITER_TAILNET_LOGIN set)", tailnet.Proxy, tailnet.Network)
+	}
+
 	h, err := web.New(web.Config{
 		Store:          st,
 		LLM:            model,
@@ -109,6 +119,8 @@ func main() {
 		APIToken:         apiToken,
 		APIModels:        apiModels,
 		APIMaxConcurrent: apiMax,
+
+		Tailnet: tailnet,
 	})
 	if err != nil {
 		log.Fatal(err)

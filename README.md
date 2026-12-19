@@ -34,11 +34,41 @@ As a container:
 docker run --rm -p 127.0.0.1:8445:8445 \
   -e WRITER_ROOT=/data -e WRITER_TOKEN="$(openssl rand -hex 24)" \
   -e WRITER_LLM_URL=... -e WRITER_LLM_KEY=... -e WRITER_MODEL=... \
-  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.6.3
+  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.7.0
 ```
 
 The container runs as a non-root user; give it a uid that can write
 the mounted folder (`--user 1000:1000` or similar).
+
+**Tailnet sign-in (0.7.0).** Behind [Tailscale Serve](https://tailscale.com/kb/1312/serve),
+the writer can let one tailnet login in with no token to type, on every
+device signed in to that login: phone and tablet as well as laptop.
+Serve adds the visitor's login to each request it hands on
+(`Tailscale-User-Login`) and drops any copy the visitor sent. Anything
+else that can reach the writer could send that header too, so the
+writer believes it only on a connection Serve made: one that arrives on
+a network only the writer and the host are on, from that network's
+gateway, which is where the host's connections come from.
+
+```
+WRITER_TAILNET_LOGIN=you@example.com
+WRITER_TAILNET_PROXY=172.30.245.1
+WRITER_TAILNET_NETWORK=172.30.245.0/29
+```
+
+All three or none; the writer refuses to start on a proxy outside the
+network. In Docker, make that network its own small bridge with a fixed
+subnet and gateway, attach only the writer, publish the writer's port
+on the host's loopback for Serve, and give the network the highest
+`gw_priority` so the published port lands on it. Don't use a network
+other containers share: one of them could answer for its gateway. If
+the connection comes another way, the header is ignored and the
+sign-in page asks for the token as before. The login is compared
+without regard to case, and an RFC 2047 encoded value is decoded first.
+
+The login opens the pages and their actions, like the session cookie.
+It does not open `/api/v1/`, which takes `WRITER_API_TOKEN` only. Sign
+out ends a cookie; a browser that the login lets in stays in.
 
 ## Your voice
 
@@ -139,6 +169,10 @@ not only asked for in the prompt) are planned separately. Design:
   token, not the token itself. It lasts 30 days from the last page
   opened, so a browser in use stays signed in. Other services send
   `Authorization: Bearer <token>`.
+- **The tailnet login counts only on Serve's path** (off unless
+  `WRITER_TAILNET_LOGIN` is set). It is believed only on a connection
+  from the configured gateway arriving on the configured front network,
+  never from the stack's shared network, and it doesn't open the API.
 - **The JSON API has its own token** (`WRITER_API_TOKEN`). It is the
   only credential `/api/v1/` accepts, and it opens nothing else, so
   revoking a script's access never signs you out.

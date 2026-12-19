@@ -29,6 +29,9 @@ type auth struct {
 	// apiToken, when set, is the only credential /api/v1/ accepts,
 	// and it is accepted nowhere else.
 	apiToken string
+	// tailnet, when set, lets the operator's tailnet login in where the
+	// cookie would (tailnet.go).
+	tailnet *tailnetID
 }
 
 func newAuth(token string, secure bool) *auth {
@@ -52,7 +55,15 @@ func (a *auth) ok(r *http.Request) bool {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return equal(strings.TrimPrefix(h, "Bearer "), a.token)
 	}
-	return a.cookieOK(r)
+	return a.cookieOK(r) || a.tailnetOK(r)
+}
+
+func (a *auth) tailnetOK(r *http.Request) bool {
+	if a.tailnet == nil {
+		return false
+	}
+	ok, _ := a.tailnet.check(r)
+	return ok
 }
 
 func (a *auth) cookieOK(r *http.Request) bool {
