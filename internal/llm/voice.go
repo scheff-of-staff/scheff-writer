@@ -346,8 +346,7 @@ func (c *Client) completeJSON(ctx context.Context, system, user string, maxToken
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.headers(ctx, httpReq)
 	hc := *c.HTTPClient
 	if hc.Timeout < voiceTimeout {
 		hc.Timeout = voiceTimeout

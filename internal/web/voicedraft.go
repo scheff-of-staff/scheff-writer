@@ -19,6 +19,7 @@ import (
 
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/usage"
 	"github.com/scheff-of-staff/scheff-writer/internal/voice"
 )
 
@@ -107,6 +108,7 @@ func (s *server) handleVoiceDraft(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), draftTimeout)
 	defer cancel()
+	ctx = usage.With(ctx, usage.Voice(usage.StageVoiceDraft))
 	d, err := client.DraftVoice(ctx, req)
 	if err != nil {
 		log.Printf("voice: draft: model=%s: %v", client.Model, err)
@@ -132,7 +134,7 @@ func (s *server) handleVoiceDraft(w http.ResponseWriter, r *http.Request) {
 		for i, p := range offered {
 			refs[i] = llm.PassageRef{Label: p.ID, Piece: labelOf[p.CandidateID], Text: p.Text}
 		}
-		ranked, err := client.SelectPassages(ctx, refs)
+		ranked, err := client.SelectPassages(usage.WithStage(ctx, usage.StageVoiceSelect), refs)
 		if err != nil {
 			log.Printf("voice: select: model=%s: %v", client.Model, err)
 			fragmentErr(w, "Choosing passages failed: "+errClause(err))

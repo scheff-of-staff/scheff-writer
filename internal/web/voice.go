@@ -22,6 +22,7 @@ import (
 
 	"github.com/scheff-of-staff/scheff-writer/internal/docx"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/usage"
 	"github.com/scheff-of-staff/scheff-writer/internal/voiceflag"
 )
 
@@ -282,6 +283,7 @@ func (s *server) voiceFetch(ctx context.Context, raw string) (store.NewCandidate
 	}
 	ctx, cancel := context.WithTimeout(ctx, voiceFetchMax)
 	defer cancel()
+	ctx = usage.With(ctx, usage.Voice(""))
 	doc, err := s.cfg.Fetcher.FetchOne(ctx, raw)
 	if err != nil {
 		log.Printf("voice: fetch: %v", err)

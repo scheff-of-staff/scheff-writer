@@ -17,6 +17,7 @@ import (
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/render"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/usage"
 )
 
 // toneSampleLimit bounds how many tone files are read per model call;
@@ -310,6 +311,7 @@ func (s *server) handleTransform(w http.ResponseWriter, r *http.Request) {
 	profile, tone := s.voice()
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
+	ctx = usage.With(ctx, usage.Writing(slug, usage.StageTransform))
 	res, err := s.cfg.LLM.Transform(ctx, llm.TransformRequest{
 		ArticleTitle: s.title(slug),
 		RawDraft:     draft,
@@ -371,6 +373,7 @@ type chatOutput struct {
 // the pair to the thread when asked. Shared by the editor and the API
 // so both send the model exactly the same thing.
 func (s *server) chatTurn(ctx context.Context, in chatInput) (*chatOutput, error) {
+	ctx = usage.With(ctx, usage.Writing(in.Slug, usage.StageChat))
 	var turns []llm.ChatTurn
 	if in.History {
 		history, err := s.cfg.Store.Chat(in.Slug)

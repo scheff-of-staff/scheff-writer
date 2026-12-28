@@ -140,8 +140,7 @@ func (c *Client) ExtractSource(ctx context.Context, req ExtractRequest) (*Extrac
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.headers(ctx, httpReq)
 	hc := *c.HTTPClient
 	if hc.Timeout < extractTimeout {
 		hc.Timeout = extractTimeout
