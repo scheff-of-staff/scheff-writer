@@ -20,6 +20,7 @@ import (
 	"github.com/scheff-of-staff/scheff-writer/internal/forager"
 	"github.com/scheff-of-staff/scheff-writer/internal/llm"
 	"github.com/scheff-of-staff/scheff-writer/internal/store"
+	"github.com/scheff-of-staff/scheff-writer/internal/usage"
 )
 
 // SourceFetcher fetches one URL source. *forager.Client implements it.
@@ -82,6 +83,7 @@ func (s *server) handleAddSource(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), sourceTimeout)
 	defer cancel()
+	ctx = usage.With(ctx, usage.Writing(f.slug, usage.StageExtract))
 
 	req := llm.ExtractRequest{TitleHint: f.title, Depth: f.depth}
 	kind, recordedURL := f.kind, f.url

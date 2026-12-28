@@ -1,5 +1,5 @@
 // Package forager is a thin client for the forager gather service
-// (github.com/scheff-of-staff/scheff-forager, contract 0.4). The writer uses
+// (github.com/scheff-of-staff/scheff-forager, contract 0.6). The writer uses
 // it to fetch one URL source: forager owns the network side (browser
 // headers, Wayback fallback, the non-public-address guard), so the
 // writer never fetches arbitrary URLs itself.
@@ -20,6 +20,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/scheff-of-staff/scheff-writer/internal/usage"
 )
 
 // MaxFetchBytes is the per-document cap the writer asks for: room for
@@ -42,6 +44,10 @@ type request struct {
 	Scope     scope    `json:"scope"`
 	Providers []string `json:"providers"`
 	RawMIME   []string `json:"raw_mime"`
+	// Usage labels (forager contract 0.6), left out when there are
+	// none: an older forager refuses fields it doesn't know.
+	Tags    []string `json:"tags,omitempty"`
+	Session string   `json:"session,omitempty"`
 }
 
 // Doc is the subset of forager's EvidenceDoc the writer uses.
@@ -90,6 +96,7 @@ func (c *Client) FetchOne(ctx context.Context, url string) (*Doc, error) {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return nil, errors.New("URL must start with http:// or https://")
 	}
+	labels := usage.From(ctx).Clean()
 	body, err := json.Marshal(request{
 		ID:        "writer-" + randomID(),
 		Directive: "Fetch this page as a source for an article the author is writing.",
@@ -97,6 +104,8 @@ func (c *Client) FetchOne(ctx context.Context, url string) (*Doc, error) {
 		Scope:     scope{MaxDocs: 1, MaxFetchBytes: MaxFetchBytes},
 		Providers: []string{"seeds"},
 		RawMIME:   []string{"application/pdf"},
+		Tags:      labels.Tags,
+		Session:   labels.Session,
 	})
 	if err != nil {
 		return nil, err

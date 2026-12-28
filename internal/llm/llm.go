@@ -152,8 +152,7 @@ func (c *Client) Transform(ctx context.Context, req TransformRequest) (*Transfor
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.headers(ctx, httpReq)
 
 	resp, err := c.HTTPClient.Do(httpReq)
 	if err != nil {
@@ -473,8 +472,7 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResult, error)
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.headers(ctx, httpReq)
 
 	resp, err := c.HTTPClient.Do(httpReq)
 	if err != nil {

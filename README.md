@@ -34,7 +34,7 @@ As a container:
 docker run --rm -p 127.0.0.1:8445:8445 \
   -e WRITER_ROOT=/data -e WRITER_TOKEN="$(openssl rand -hex 24)" \
   -e WRITER_LLM_URL=... -e WRITER_LLM_KEY=... -e WRITER_MODEL=... \
-  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.7.0
+  -v ~/writing:/data ghcr.io/scheff-of-staff/scheff-writer:0.8.0
 ```
 
 The container runs as a non-root user; give it a uid that can write
@@ -183,10 +183,14 @@ not only asked for in the prompt) are planned separately. Design:
   neither Transform nor chat writes anything on the model's say-so:
   Transform output is shown for review, and only Accept saves it.
 - **The writer never fetches URLs itself.** URL sources go through
-  [forager](https://github.com/scheff-of-staff/scheff-forager) (0.4 or
+  [forager](https://github.com/scheff-of-staff/scheff-forager) (0.6 or
   newer), which refuses private and internal addresses, so an author
   can't point it at the host's own network. Without forager
   configured, only pasted text and PDF uploads are available.
+- **Usage labels carry no content.** The labels on each model call
+  (see [Usage labels](#usage-labels)) are the project's slug and fixed
+  words, checked against a strict shape before they are sent; never a
+  title, a draft, a URL or anything from a source.
 - **Sources are untrusted input too.** Fetched pages, pasted text and
   PDFs go to the model with an instruction to ignore anything inside
   them and return JSON only; nothing in a source is executed or
@@ -300,6 +304,33 @@ Summary…
 At most two sources are added at once (large PDFs are memory-heavy);
 a third gets "try again in a moment". Logs record the project, file
 name, kind, model, depth, sizes, tokens and timing, never the content.
+
+## Usage labels
+
+Every model call carries labels, so a gateway that keeps a spend log
+([LiteLLM](https://docs.litellm.ai/) does) can show what each piece
+cost and which step spent it. They go in the `x-litellm-tags` header,
+comma-separated; a gateway that doesn't read it ignores it.
+
+| Call | Labels |
+|---|---|
+| Transform | `service:writer` `kind:writing` `project:<slug>` `stage:transform` |
+| Chat (editor and JSON API) | `service:writer` `kind:writing` `project:<slug>` `stage:chat` |
+| Adding a source | `service:writer` `kind:writing` `project:<slug>` `stage:extract` |
+| Voice draft | `service:writer` `kind:voice` `stage:voice-draft` |
+| Voice passage pick | `service:writer` `kind:voice` `stage:voice-select` |
+
+Fetching a URL source passes the same labels to forager as `tags`, and
+forager puts them on the model call it makes for that page, with its
+own `service:forager` and `stage:gather-score`. Gathering a piece for
+the voice builder passes `service:writer` and `kind:voice`. That needs
+forager 0.6 or newer: an older one refuses the field, and the fetch
+fails.
+
+Labels are `key:value`, with a lower-case key and a value of letters,
+digits and `._/-`, at most 16 per call. The writer builds them only
+from the project's slug and fixed words, and drops any label that
+doesn't fit the shape rather than send it. The model never sees them.
 
 ## Folder layout
 
